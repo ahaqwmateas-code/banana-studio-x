@@ -33,7 +33,7 @@ a{color:var(--accent);text-decoration:none}
 @media(min-width:900px){.app{padding:0 22px 32px}}
 
 /* Header */
-header{position:sticky;top:0;z-index:60;background:color-mix(in srgb,var(--bg) 86%,transparent);
+header{position:sticky;top:0;z-index:60;background:var(--bg);background:color-mix(in srgb,var(--bg) 86%,transparent);
   backdrop-filter:blur(16px);border-bottom:1px solid var(--line);margin:0 -14px;padding:10px 14px}
 @media(min-width:900px){header{margin:0 -22px;padding:10px 22px}}
 .hrow{display:flex;align-items:center;gap:12px;max-width:1360px;margin:0 auto}
@@ -47,7 +47,7 @@ nav::-webkit-scrollbar{display:none}
 .nav-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;font-size:12.5px;
   font-weight:600;color:var(--muted);white-space:nowrap;border:1px solid transparent;transition:.16s}
 .nav-btn:hover{background:var(--panel);color:var(--text)}
-.nav-btn.active{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
+.nav-btn.active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent);border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
 .nav-btn svg{width:15px;height:15px}
 .hright{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:6px 9px;border-radius:99px;
@@ -76,7 +76,7 @@ nav::-webkit-scrollbar{display:none}
 
 /* Bottom nav (mobile) */
 .bottom-nav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:70;
-  background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(16px);
+  background:var(--panel);background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(16px);
   border-top:1px solid var(--line);padding:6px 4px calc(6px + var(--safe-b));justify-content:space-around}
 .bnav{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;font-weight:600;color:var(--muted);padding:4px 0;border-radius:10px}
 .bnav svg{width:19px;height:19px}
@@ -557,7 +557,8 @@ input[type=range]{width:100%;accent-color:var(--accent);height:20px}
         </select>
       </div>
       <div id="provider-fields"></div>
-      <button class="btn sm primary mt" id="btn-test-conn">Test Connection</button>
+      <div class="row wrap mt"><button class="btn sm primary" id="btn-test-conn">Test Connection</button>
+      <button class="btn sm" id="btn-self-test">Run Self-Test</button></div>
       <div class="tiny muted mt" id="conn-result"></div>
       <div class="warn-box mt">Keys are saved only in this browser's local storage and sent directly to the provider you choose. Do not use this app on a shared device with secret keys.</div>
     </div>

@@ -149,9 +149,21 @@ function stepEl(text,idx){
   $('#agent-plan').appendChild(d);return d;
 }
 function parseCount(text){
-  const words={'one':1,'two':2,'three':3,'four':4,'2':2,'3':3,'4':4};
-  const m=/\b(\d|one|two|three|four)\s*(images?|pictures?|posters?|photos?|variations?|versions?)/i.exec(text);
-  return m?(words[m[1].toLowerCase()]||1):1;
+  const words={'one':1,'two':2,'three':3,'four':4,'five':5,'2':2,'3':3,'4':4,'5':5};
+  const clean=text.replace(/\b\d+:\d+\b/g,'').replace(/^(please\s+)?(create|make|generate|draw|build)\s+/i,'');
+  const m=/^(.{0,80}?)\b(images?|pictures?|posters?|photos?|variations?|versions?)\b/i.exec(clean);
+  const nums=[...(m?m[1]:clean).matchAll(/\b(\d+|one|two|three|four|five)\b/gi)];
+  return nums.length?(words[nums[nums.length-1][1].toLowerCase()]||1):1;
+}
+function cleanImagePrompt(goal){
+  return goal
+    .replace(/\b(and|then)\s+(enhance|improve|save|add|set|export|make a|write).*$/i,'')
+    .replace(/\b\d+:\d+\b/g,'')
+    .replace(/^(please\s+)?(create|make|generate|draw|build)\s+/i,'')
+    .replace(/\b(\d+|one|two|three|four|five)\s+(?=(?:\w+\s+){0,4}?(?:images?|pictures?|posters?|photos?|variations?|versions?)\b)/gi,'')
+    .replace(/\b(images?|pictures?|posters?|photos?|variations?|versions?)\b/gi,'')
+    .replace(/\s*\b(in|of|with|for|at|on)\s*$/gi,'')
+    .replace(/\s+/g,' ').trim();
 }
 function parseStyle(text){
   const found=STYLES.find(s=>s!=='None'&&text.toLowerCase().includes(s.toLowerCase()));return found||selectedStyle;
@@ -167,12 +179,7 @@ function localPlan(goal){
   const style=parseStyle(g),ratio=parseRatio(g);
   let prompt='';
   if(wantImage){
-    prompt=goal
-      .replace(/^(please\s+)?(create|make|generate|draw|build)\s+/i,'')
-      .replace(/\b(and|then)\s+(enhance|improve|save|add|set|export).*$/i,'')
-      .replace(/\b(in\s+)?\d+\s*(images?|pictures?|posters?|photos?|variations?)\b/gi,'')
-      .replace(/\b(in\s+)?(16:9|9:16|1:1|4:3|3:4|3:2|2:3)\b/g,'')
-      .trim()||$('#prompt').value||'cinematic artwork';
+    prompt=cleanImagePrompt(goal)||$('#prompt').value||'cinematic artwork';
     steps.push({label:`Set Studio prompt`,tool:'set_studio_prompt',args:{prompt}});
     for(let i=0;i<Math.max(1,count);i++)steps.push({label:`Generate ${style} image ${i+1} (${ratio})`,tool:'generate_image',args:{prompt,style,ratio,index:i}});
   }
@@ -375,6 +382,22 @@ function bootAgent(){
       $('#conn-result').textContent='Connected ✓ '+(r||'').slice(0,60);
     }catch(e){$('#conn-result').textContent='Failed: '+e.message;}
   };
+  $('#btn-self-test').onclick=async()=>{
+    const lines=['Native bridge: '+(window.AndroidBridge?'ACTIVE':'browser fallback'),
+      'Storage: '+(window.indexedDB?'IndexedDB ready':'memory only'),
+      'Provider: '+S.settings.provider];
+    try{
+      const u=await demoArt('self test','Cinematic',128,128,0);
+      lines.push('Offline art engine: OK ('+Math.round(u.length/1024)+' KB)');
+    }catch(e){lines.push('Offline art engine: FAILED — '+e.message);}
+    if(S.settings.provider!=='demo'){
+      try{const r=await generateImage({prompt:'a small test cube',style:'None',w:256,h:256});
+        lines.push('Live image API: OK ('+r.provider+')');}
+      catch(e){lines.push('Live image API: FAILED — '+e.message);}
+    }
+    $('#conn-result').innerHTML=lines.map(esc).join('<br>');
+    modal('Self-Test Results',lines.map(esc).join('<br>'));
+  };
   $('#btn-export-config').onclick=()=>{
     const cfg={...S.settings,apiKeysIncluded:true};
     download('data:application/json;base64,'+btoa(unescape(encodeURIComponent(JSON.stringify(cfg,null,2)))),'banana-studio-config.json');
@@ -421,14 +444,24 @@ function bootAgent(){
     $('#new-agent-name').value='';$('#new-agent-role').value='';renderAgents();toast('Agent added','good');};
 
   // Optional PWA service worker registration
-  if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
+  if(!window.AndroidBridge&&'serviceWorker' in navigator&&location.protocol.startsWith('http')){
     navigator.serviceWorker.register('sw.js').catch(()=>{});
   }
   // Native back button handling (Android)
   document.addEventListener('backbutton',e=>{e.preventDefault();if($('#modal-bg').classList.contains('open'))closeModal();else history.back();});
 }
 
+function bootFail(e){
+  console.error('Boot error:',e);
+  try{
+    $('#conn-result').textContent='Startup error: '+(e?.message||e);
+    toast('Startup error: '+(e?.message||e),'bad');
+    modal('Startup Error','Something stopped the app from starting.<br><br><code>'+esc(e?.stack||e?.message||e)+'</code>');
+  }catch{}
+}
+window.addEventListener?.('error',e=>{if(!e.message?.includes('ResizeObserver'))bootFail(e.error||e.message);});
 DB.init().then(()=>{
-  bootCore();bootAgent();checkReminders();
-  if(window.AndroidBridge?.showToast)nativeToast('Banana Studio X ready');
-});
+  try{bootCore();bootAgent();checkReminders();
+    if(window.AndroidBridge?.showToast)nativeToast('Banana Studio X ready');
+  }catch(e){bootFail(e);}
+}).catch(bootFail);

@@ -122,6 +122,10 @@ public class MainActivity extends Activity {
                 checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 200);
         }
+        if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 201);
+        }
         startAssetServer();
     }
 
@@ -133,6 +137,7 @@ public class MainActivity extends Activity {
             pool.execute(() -> {
                 while (!assetServer.isClosed()) {
                     try (Socket s = assetServer.accept()) {
+                        s.setSoTimeout(5000);
                         serveAsset(s);
                     } catch (Exception ignored) {}
                 }

@@ -34,7 +34,8 @@ const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelect
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const load=(k,d)=>{try{const v=localStorage.getItem('sx_'+k);return v?JSON.parse(v):structuredClone(d);}catch{return structuredClone(d);}};
+const clone=o=>JSON.parse(JSON.stringify(o));
+const load=(k,d)=>{try{const v=localStorage.getItem('sx_'+k);return v?JSON.parse(v):clone(d);}catch{return clone(d);}};
 const save=(k,v)=>{try{localStorage.setItem('sx_'+k,JSON.stringify(v));}catch(e){toast('Storage full — clear old images in Settings','bad');}};
 
 function toast(msg,kind=''){
@@ -204,6 +205,7 @@ const PALETTES=[
   ['#060818','#312e81','#818cf8','#e879f9','#67e8f9'],
   ['#0d1b12','#166534','#4ade80','#facc15','#fef9c3']
 ];
+function rr(g,x,y,w,h,r){if(g.roundRect){g.beginPath();g.roundRect(x,y,w,h,r);return;}r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
 function demoArt(prompt,style,w,h,idx=0){
   return new Promise((res,rej)=>{
     const c=document.createElement('canvas');c.width=Math.min(w,1200);c.height=Math.min(h,1200);
@@ -268,8 +270,8 @@ function demoArt(prompt,style,w,h,idx=0){
       const sh=g.createRadialGradient(cx,cy+r*.9,0,cx,cy+r*.9,r*1.5);sh.addColorStop(0,'#0008');sh.addColorStop(1,'transparent');
       g.fillStyle=sh;g.beginPath();g.ellipse(cx,cy+r*.95,r*1.3,r*.25,0,0,7);g.fill();
       const og=g.createLinearGradient(cx-r,cy-r,cx+r,cy+r);og.addColorStop(0,pal[4]);og.addColorStop(.5,pal[3]);og.addColorStop(1,pal[2]);
-      g.fillStyle=og;g.beginPath();g.roundRect(cx-r*.75,cy-r,r*1.5,r*2,r*.28);g.fill();
-      g.fillStyle='#ffffff44';g.beginPath();g.roundRect(cx-r*.5,cy-r*.78,r*.22,r*1.5,r*.1);g.fill();
+      g.fillStyle=og;rr(g,cx-r*.75,cy-r,r*1.5,r*2,r*.28);g.fill();
+      g.fillStyle='#ffffff44';rr(g,cx-r*.5,cy-r*.78,r*.22,r*1.5,r*.1);g.fill();
     } else {
       // abstract geometric composition
       for(let i=0;i<16;i++){
