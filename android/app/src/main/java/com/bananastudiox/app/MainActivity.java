@@ -389,7 +389,17 @@ public class MainActivity extends Activity {
                     if (conn != null) conn.disconnect();
                 }
                 final String fpay = payload;
-                js("window.__nativeResolve(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(fpay) + ");");
+                if (fpay.length() > 180000) {
+                    final int chunk = 150000;
+                    final int total = (fpay.length() + chunk - 1) / chunk;
+                    for (int i = 0; i < total; i++) {
+                        final String part = fpay.substring(i * chunk, Math.min(fpay.length(), (i + 1) * chunk));
+                        final int idx = i;
+                        js("window.__nativeChunk(" + JSONObject.quote(id) + "," + idx + "," + total + "," + JSONObject.quote(part) + ");");
+                    }
+                } else {
+                    js("window.__nativeResolve(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(fpay) + ");");
+                }
             });
         }
 

@@ -18,6 +18,13 @@ window.__nativeFetch = async function(url, opts={}){
     }catch(e){delete window.__nativePromises[id];reject(e);}
   });
 };
+window.__nativeChunks={};
+window.__nativeChunk=(id,idx,total,part)=>{
+  const rec=window.__nativeChunks[id]||(window.__nativeChunks[id]={parts:[],total});
+  rec.parts[idx]=part;
+  let done=true;for(let i=0;i<total;i++)if(rec.parts[i]==null){done=false;break;}
+  if(done){delete window.__nativeChunks[id];window.__nativeResolve(id,true,rec.parts.join(''));}
+};
 window.__nativeResolve=(id,ok,payload)=>{
   const p=window.__nativePromises[id];if(!p)return;delete window.__nativePromises[id];
   if(!ok){p.reject(new Error(payload||'Native request failed'));return;}
