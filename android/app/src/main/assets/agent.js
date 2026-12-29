@@ -1,0 +1,434 @@
+/* Banana Studio X — AI Agent, Jarvis, History, Settings, native bridge */
+'use strict';
+
+/* ---------- Native Android bridge (CORS-free HTTP) ---------- */
+window.__nativePromises = {};
+window.__nativeFetch = async function(url, opts={}){
+  if(!window.AndroidBridge?.apiFetch)return fetch(url,opts);
+  const id=uid();
+  const headers={};
+  if(opts.headers){
+    if(opts.headers instanceof Headers)opts.headers.forEach((v,k)=>headers[k]=v);
+    else Object.assign(headers,opts.headers);
+  }
+  return new Promise((resolve,reject)=>{
+    window.__nativePromises[id]={resolve,reject};
+    try{
+      AndroidBridge.apiFetch(id,String(url),String(opts.method||'GET'),JSON.stringify(headers),opts.body==null?'':String(opts.body));
+    }catch(e){delete window.__nativePromises[id];reject(e);}
+  });
+};
+window.__nativeResolve=(id,ok,payload)=>{
+  const p=window.__nativePromises[id];if(!p)return;delete window.__nativePromises[id];
+  if(!ok){p.reject(new Error(payload||'Native request failed'));return;}
+  let j;try{j=JSON.parse(payload);}catch{j={status:200,body:payload};}
+  const status=j.status||200, text=String(j.body??'');
+  const b64=j.base64||'';
+  p.resolve({
+    ok:status>=200&&status<300, status,
+    text:async()=>text,
+    json:async()=>JSON.parse(text),
+    blob:async()=>{
+      if(b64){const bin=atob(b64),arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);return new Blob([arr],{type:'application/octet-stream'});}
+      return new Blob([text],{type:'text/plain'});
+    }
+  });
+};
+function nativeToast(msg){try{AndroidBridge?.showToast?.(String(msg));}catch{}}
+function nativeNotify(title,msg){try{AndroidBridge?.notify?.(String(title),String(msg));}catch{}}
+function nativeSaveImage(dataUrl,name){try{AndroidBridge?.saveImage?.(String(dataUrl),String(name||'banana.png'));}catch{}}
+function nativeShare(text){try{AndroidBridge?.shareText?.(String(text));}catch{}}
+window.nativeNotify=nativeNotify;
+
+/* ---------- History ---------- */
+let historyFilter='all';
+function renderHistory(){
+  const el=$('#history-list');if(!el)return;
+  const q=($('#history-search')?.value||'').toLowerCase();
+  const list=S.history.filter(h=>(historyFilter==='all'||h.type===historyFilter)&&(!q||(h.prompt+' '+(h.provider||'')+' '+(h.title||'')).toLowerCase().includes(q)));
+  $('#history-count').textContent=S.history.length;
+  if(!list.length){el.innerHTML='<div class="empty">'+icoHTML('history')+'<div>No matching history</div></div>';return;}
+  el.innerHTML=list.slice(0,80).map(h=>`<div class="list-item row" style="gap:10px">
+    <div style="width:44px;height:44px;border-radius:8px;overflow:hidden;background:var(--panel);flex-shrink:0;display:grid;place-items:center">
+      ${h.dataUrl?`<img src="${h.dataUrl}" style="width:100%;height:100%;object-fit:cover">`:icoHTML(h.type==='video'?'play':h.type==='agent'?'bot':'spark')}
+    </div>
+    <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(h.prompt||h.title||h.type)}</div>
+      <div class="tiny muted">${esc(h.type)} · ${esc(h.provider||'local')} · ${new Date(h.ts).toLocaleString()}</div></div>
+    ${h.prompt?`<button class="btn sm" data-hr="${h.id}">Reuse</button>`:''}
+    <button class="btn sm danger" data-hd="${h.id}">×</button></div>`).join('');
+  el.querySelectorAll('[data-hr]').forEach(b=>b.onclick=()=>{const h=S.history.find(x=>x.id===b.dataset.hr);if(!h)return;
+    $('#prompt').value=h.prompt||'';if(h.style){selectedStyle=h.style;initStudio();}if(h.ratio){selectedRatio=h.ratio;initStudio();}switchTab('studio');toast('Prompt restored');});
+  el.querySelectorAll('[data-hd]').forEach(b=>b.onclick=()=>{S.history=S.history.filter(x=>x.id!==b.dataset.hd);save('history',S.history);renderHistory();});
+}
+window.renderHistory=renderHistory;
+
+/* ---------- Notes & Reminders ---------- */
+function saveNotes(){save('notes',S.notes);renderNotes();}
+function renderNotes(){
+  const el=$('#notes-list');if(!el)return;
+  if(!S.notes.length){el.innerHTML='<div class="tiny muted">No notes yet. Add one above or ask the Agent to make a checklist.</div>';return;}
+  el.innerHTML=S.notes.map(n=>`<div class="list-item row mt" style="margin-top:6px;gap:8px">
+    <button class="btn sm" style="padding:3px 7px" data-nt="${n.id}">${n.done?'✓':''}</button>
+    <span class="t" style="flex:1;${n.done?'text-decoration:line-through;color:var(--muted)':''}">${esc(n.text)}</span>
+    <button class="btn sm danger" style="padding:3px 7px" data-nd="${n.id}">×</button></div>`).join('');
+  el.querySelectorAll('[data-nt]').forEach(b=>b.onclick=()=>{const n=S.notes.find(x=>x.id===b.dataset.nt);n.done=!n.done;saveNotes();});
+  el.querySelectorAll('[data-nd]').forEach(b=>b.onclick=()=>{S.notes=S.notes.filter(x=>x.id!==b.dataset.nd);saveNotes();});
+}
+function saveReminders(){save('reminders',S.reminders);renderReminders();}
+function renderReminders(){
+  const el=$('#rem-list');if(!el)return;
+  if(!S.reminders.length){el.innerHTML='<div class="tiny muted">No active reminders.</div>';return;}
+  el.innerHTML=S.reminders.map(r=>`<div class="list-item row" style="gap:8px;margin-top:6px">
+    <span style="flex:1">${esc(r.text)} <span class="tiny muted">· ${new Date(r.at).toLocaleTimeString()}</span></span>
+    <button class="btn sm danger" data-rd="${r.id}">×</button></div>`).join('');
+  el.querySelectorAll('[data-rd]').forEach(b=>b.onclick=()=>{S.reminders=S.reminders.filter(x=>x.id!==b.dataset.rd);saveReminders();});
+}
+function addNote(text,done=false){const n={id:uid(),text:String(text).trim(),done,ts:Date.now()};if(!n.text)return null;S.notes.unshift(n);saveNotes();return n;}
+function addReminder(text,minutes){const r={id:uid(),text:String(text).trim(),at:Date.now()+Math.max(1,+minutes||1)*60000};S.reminders.unshift(r);saveReminders();return r;}
+function checkReminders(){
+  const now=Date.now(),due=S.reminders.filter(r=>r.at<=now);
+  if(!due.length)return;
+  S.reminders=S.reminders.filter(r=>r.at>now);saveReminders();
+  due.forEach(r=>{toast('⏰ '+r.text);nativeToast('⏰ '+r.text);nativeNotify('Banana Studio X · Reminder',r.text);});
+}
+setInterval(checkReminders,4000);
+
+/* ---------- AI Agent tool executor ---------- */
+const TOOLS={
+  async generate_image(args){
+    const prompt=args.prompt||$('#prompt').value||'cinematic artwork';
+    const style=args.style||selectedStyle, ratio=args.ratio||selectedRatio;
+    const [w,h]=dimsFor(ratio,+$('#custom-w').value,+$('#custom-h').value);
+    const r=await generateImage({prompt,style,w,h,images:S.slots.filter(Boolean),index:args.index||0});
+    S.result={...r,type:'image',prompt};S.triple=[];renderStage();
+    $('#prompt').value=prompt;$('#prompt-count').textContent=prompt.length+' chars';
+    addHistory({type:'image',prompt,provider:r.provider,model:r.model,style,ratio,mediaId:uid(),dataUrl:r.dataUrl});
+    await DB.put(S.history[0].mediaId,{dataUrl:r.dataUrl,type:'image'});
+    return r.dataUrl;
+  },
+  async enhance_image(args){
+    let src=args.dataUrl||S.result?.dataUrl;
+    if(!src)throw new Error('No image to enhance — generate one first.');
+    loadEnhance(src);
+    S.enhance.undo.push({params:{...S.enhance.params},before:src,after:src});
+    S.enhance.params=args.params||{...ENH_PRESETS.cinematic};
+    syncEnhUI();await processEnhance();
+    if(args.save!==false){S.result={...S.result,dataUrl:S.enhance.after};renderStage();}
+    return S.enhance.after;
+  },
+  async save_gallery(args){
+    const urls=args.urls||(S.triple.length>1?S.triple:S.result?[S.result.dataUrl]:[]);
+    if(!urls.length)throw new Error('Nothing to save yet.');
+    for(const u of urls)await addGallery({dataUrl:u,title:args.title||$('#prompt').value.slice(0,60)||'Agent Creation',prompt:$('#prompt').value,type:S.result?.type||'image',provider:S.result?.provider||'demo',style:selectedStyle,ratio:selectedRatio});
+    return urls.length+' item(s) saved';
+  },
+  add_note(args){(args.items||[args.text||'']).filter(Boolean).forEach(t=>addNote(t));return 'Notes updated';},
+  set_reminder(args){addReminder(args.text||'Reminder',args.minutes||1);return 'Reminder set';},
+  export_data(args){
+    const payload={exportedAt:new Date().toISOString(),settings:S.settings,notes:S.notes,reminders:S.reminders,gallery:S.gallery,history:S.history.slice(0,100),chat:S.chat};
+    const url='data:application/json;base64,'+btoa(unescape(encodeURIComponent(JSON.stringify(payload,null,2))));
+    download(url,`banana-studio-backup-${Date.now()}.json`);
+    return 'Backup exported';
+  },
+  async enhance_prompt(args){
+    const p=args.prompt||$('#prompt').value;
+    if(!p)throw new Error('No prompt to enhance.');
+    let out;
+    try{out=await chatText([{role:'user',content:`Rewrite this image prompt to be vivid, detailed, and optically specific. Return only the prompt: ${p}`}],{system:'Expert AI art prompt engineer.'});}
+    catch{out=p+', ultra detailed, dramatic lighting, sharp focus, 8k';}
+    $('#prompt').value=out.trim();$('#prompt-count').textContent=out.length+' chars';
+    return out.trim();
+  },
+  set_studio_prompt(args){$('#prompt').value=args.prompt||'';$('#prompt-count').textContent=$('#prompt').value.length+' chars';return 'Studio updated';},
+  switch_tab(args){if(args.tab)switchTab(args.tab);return 'Opened '+args.tab;}
+};
+
+function stepEl(text,idx){
+  const d=document.createElement('div');d.className='step';
+  d.innerHTML=`<span class="num">${idx+1}</span><span>${esc(text)}</span>`;
+  $('#agent-plan').appendChild(d);return d;
+}
+function parseCount(text){
+  const words={'one':1,'two':2,'three':3,'four':4,'2':2,'3':3,'4':4};
+  const m=/\b(\d|one|two|three|four)\s*(images?|pictures?|posters?|photos?|variations?|versions?)/i.exec(text);
+  return m?(words[m[1].toLowerCase()]||1):1;
+}
+function parseStyle(text){
+  const found=STYLES.find(s=>s!=='None'&&text.toLowerCase().includes(s.toLowerCase()));return found||selectedStyle;
+}
+function parseRatio(text){const m=/\b(1:1|16:9|9:16|4:3|3:4|3:2|2:3)\b/.exec(text);return m?m[1]:selectedRatio;}
+function parseMinutes(text){const m=/in\s+(\d+)\s*(min|minute|minutes|m)\b/i.exec(text);return m?+m[1]:1;}
+
+function localPlan(goal){
+  const g=goal.toLowerCase(),steps=[];
+  if(/improve the prompt|enhance the prompt|better prompt/.test(g))steps.push({label:'Enhance your prompt with AI',tool:'enhance_prompt',args:{prompt:goal.replace(/^.*?(?:for|of|about|with)\s+/i,'')||$('#prompt').value}});
+  const wantImage=/generat|create|make|draw|image|picture|poster|photo|art|banner|cover|wallpaper|storyboard|visual/.test(g);
+  const count=/3|three|4|four|2|two/.test(g)?parseCount(g):(wantImage?1:0);
+  const style=parseStyle(g),ratio=parseRatio(g);
+  let prompt='';
+  if(wantImage){
+    prompt=goal
+      .replace(/^(please\s+)?(create|make|generate|draw|build)\s+/i,'')
+      .replace(/\b(and|then)\s+(enhance|improve|save|add|set|export).*$/i,'')
+      .replace(/\b(in\s+)?\d+\s*(images?|pictures?|posters?|photos?|variations?)\b/gi,'')
+      .replace(/\b(in\s+)?(16:9|9:16|1:1|4:3|3:4|3:2|2:3)\b/g,'')
+      .trim()||$('#prompt').value||'cinematic artwork';
+    steps.push({label:`Set Studio prompt`,tool:'set_studio_prompt',args:{prompt}});
+    for(let i=0;i<Math.max(1,count);i++)steps.push({label:`Generate ${style} image ${i+1} (${ratio})`,tool:'generate_image',args:{prompt,style,ratio,index:i}});
+  }
+  const wantEnhance=/enhanc|upscal|sharpen|polish|improve (it|them|the image)/.test(g);
+  if(wantEnhance&&steps.some(s=>s.tool==='generate_image'))steps.push({label:'Enhance the first result (Auto preset)',tool:'enhance_image',args:{save:true}});
+  const wantSave=/save|gallery|keep/.test(g);
+  if(wantSave&&steps.some(s=>s.tool==='generate_image'))steps.push({label:'Save results to Gallery',tool:'save_gallery',args:{}});
+  if(/checklist|to-?do|tasks?|steps?|notes?|plan|list/.test(g)){
+    const topic=goal.replace(/^.*?(?:for|about|on)\s+/i,'').replace(/\band\s+save.*$/i,'').trim()||'my project';
+    const items=[
+      `Define the goal: ${topic}`,
+      'Gather references and assets',
+      'Create first draft / version',
+      'Review and refine details',
+      'Export final deliverables and publish'
+    ];
+    steps.push({label:'Create a 5-step checklist in Notes',tool:'add_note',args:{items}});
+  }
+  if(/remind/.test(g))steps.push({label:'Set a timed reminder',tool:'set_reminder',args:{text:goal.replace(/^.*?remind me\s*(?:to\s*)?/i,'').replace(/\bin\s+\d+\s*(min|minutes?|m)\b/gi,'').trim()||'Take a break',minutes:parseMinutes(g)}});
+  if(/export|backup|download (all|my)/.test(g))steps.push({label:'Export all data as JSON backup',tool:'export_data',args:{}});
+  if(!steps.length)steps.push({label:'Create a helpful note from your goal',tool:'add_note',args:{items:[goal]}});
+  return steps;
+}
+async function llmPlan(goal){
+  const tools=`generate_image(prompt,style,ratio), enhance_image(params), save_gallery, add_note(items:[]), set_reminder(text,minutes), export_data, enhance_prompt(prompt), set_studio_prompt(prompt), switch_tab(tab)`;
+  const txt=await chatText([{role:'user',content:`Goal: ${goal}\nAvailable tools: ${tools}\nReturn ONLY a JSON array of steps, each {"label":"short text","tool":"name","args":{}}. Max 8 steps. No markdown.`}],{system:'You are an autonomous task planner. Output valid JSON only.'});
+  const m=/\[[\s\S]*\]/.exec(txt||'');
+  if(!m)throw new Error('LLM did not return a plan');
+  const arr=JSON.parse(m[0]);
+  return arr.filter(s=>s.tool&&TOOLS[s.tool]).slice(0,8).map(s=>({label:s.label||s.tool,tool:s.tool,args:s.args||{}}));
+}
+
+let agentRunning=false;
+async function runAgent(){
+  if(agentRunning)return;
+  const goal=$('#agent-goal').value.trim();if(!goal)return toast('Describe what you need done','bad');
+  agentRunning=true;$('#btn-agent-run').disabled=true;$('#btn-agent-stop').disabled=false;
+  S.gen.cancel=false;$('#agent-plan').innerHTML='';
+  addHistory({type:'agent',title:'Agent: '+goal.slice(0,70),prompt:goal,provider:'agent'});
+  let steps;
+  const engine=$('#agent-engine .active')?.dataset.engine||'auto';
+  try{
+    steps=engine==='local'?localPlan(goal):await llmPlan(goal);
+  }catch(e){
+    if(engine==='llm')toast('LLM planner failed — using local planner','bad');
+    steps=localPlan(goal);
+  }
+  const els=steps.map((s,i)=>stepEl(s.label,i));
+  const results=[];
+  try{
+    for(let i=0;i<steps.length;i++){
+      if(S.gen.cancel)throw new Error('Stopped by user');
+      const s=steps[i],el=els[i];el.className='step run';
+      try{
+        const r=await TOOLS[s.tool](s.args||{});
+        el.className='step done';el.querySelector('.num').textContent='✓';
+        results.push(r);await sleep(180);
+      }catch(err){el.className='step fail';el.querySelector('.num').textContent='!';
+        el.innerHTML+=` <span class="tiny" style="color:var(--bad)">(${esc(err.message)})</span>`;
+        if(s.tool==='generate_image')throw err;}
+    }
+    $('#agent-result').innerHTML=`<b>Done:</b> ${steps.length} step(s) completed. ${results.filter(Boolean).length} result(s).`;
+    toast('Agent mission complete','good');nativeToast('Agent mission complete');
+  }catch(e){
+    $('#agent-result').textContent=e.message==='Stopped by user'?'Stopped.':('Error: '+e.message);
+    if(e.message!=='Stopped by user')toast(e.message,'bad');
+  }finally{agentRunning=false;S.gen.cancel=false;$('#btn-agent-run').disabled=false;$('#btn-agent-stop').disabled=true;}
+}
+window.runAgent=runAgent;
+
+/* ---------- Jarvis ---------- */
+let orbRaf=null,orbParticles=[],orbListening=false,orbLongTimer=null;
+function initOrb(){
+  const cv=$('#orb-canvas'),g=cv.getContext('2d');
+  orbParticles=Array.from({length:60},(_,i)=>({a:i/60*6.28,r:95+Math.random()*105,s:.6+Math.random()*1.8,v:.004+Math.random()*.012}));
+  function draw(t){
+    g.clearRect(0,0,440,440);
+    g.save();g.translate(220,220);
+    const glow=g.createRadialGradient(0,0,20,0,0,210);
+    glow.addColorStop(0,'rgba(79,141,255,.32)');glow.addColorStop(.6,'rgba(37,99,235,.10)');glow.addColorStop(1,'transparent');
+    g.fillStyle=glow;g.beginPath();g.arc(0,0,210,0,7);g.fill();
+    for(const p of orbParticles){
+      p.a+=p.v*(orbListening?3.2:1)*(orbModeSpeed());
+      const rr=p.r+Math.sin(t/600+p.a*3)*8, x=Math.cos(p.a)*rr, y=Math.sin(p.a)*rr*.72;
+      g.fillStyle=`rgba(${orbListening?'96,190,255':'120,170,255'},${.25+Math.sin(t/400+p.a)*.2+.3})`;
+      g.beginPath();g.arc(x,y,p.s,0,7);g.fill();
+    }
+    for(let k=0;k<3;k++){
+      g.strokeStyle=`rgba(96,165,250,${.28-k*.07})`;g.lineWidth=1.2;
+      g.beginPath();g.ellipse(0,0,120+k*28,62+k*18,t/5000*(k%2?-1:1)+k,0,7);g.stroke();
+    }
+    g.restore();orbRaf=requestAnimationFrame(draw);
+  }
+  draw(0);
+  const box=$('#orb-box');
+  box.addEventListener('pointerdown',()=>{orbLongTimer=setTimeout(showJarvisModes,650);});
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>box.addEventListener(ev,()=>clearTimeout(orbLongTimer)));
+  box.onclick=()=>toggleListen();
+}
+function orbModeSpeed(){return S.jarvisMode==='Fast'?2:S.jarvisMode==='Deep'?.6:1;}
+function showJarvisModes(){
+  modal('Jarvis Mode',`<div class="chips">${['Fast','Balanced','Deep'].map(m=>`<button class="chip ${S.jarvisMode===m?'active':''}" data-jm="${m}">${m}</button>`).join('')}</div>`,
+    '<button class="btn sm" data-close>Close</button>');
+  $$('[data-jm]',$('#modal-box')).forEach(b=>b.onclick=()=>{S.jarvisMode=b.dataset.jm;$('#jarvis-mode').textContent='Mode: '+S.jarvisMode;closeModal();toast('Jarvis mode: '+S.jarvisMode);});
+}
+function jarvisSay(text,add=true){
+  if(add){S.chat.push({role:'ai',text,ts:Date.now()});if(S.chat.length>120)S.chat.shift();save('jarvis_chat',S.chat);renderJarvisLog();}
+  if(S.settings.tts&&'speechSynthesis' in window){
+    try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text.replace(/[*_`#]/g,''));
+      const vs=speechSynthesis.getVoices();if(vs.length)u.voice=vs.find(v=>/en/i.test(v.lang))||vs[0];
+      u.rate=S.jarvisMode==='Fast'?1.15:S.jarvisMode==='Deep'?.9:1;speechSynthesis.speak(u);}catch{}
+  }
+}
+function jarvisUser(text){
+  const t=String(text||'').trim();if(!t)return;
+  S.chat.push({role:'user',text:t,ts:Date.now()});save('jarvis_chat',S.chat);renderJarvisLog();
+  const g=t.toLowerCase();
+  // real action routing
+  if(/^(open|go to|show)\s+(settings|studio|gallery|enhance|history|agent|jarvis)/.test(g)){
+    const tab=g.match(/(settings|studio|gallery|enhance|history|agent|jarvis)/)[1];switchTab(tab);return jarvisSay('Opening '+tab+'.');
+  }
+  if(/remind me/.test(g)){addReminder(t.replace(/^.*?remind me\s*(?:to\s*)?/i,''),parseMinutes(g));return jarvisSay('Reminder set. I will alert you in '+parseMinutes(g)+' minute(s).');}
+  if(/checklist|to-?do|make a note|add note/.test(g)){$('#agent-goal').value=t;switchTab('agent');runAgent();return jarvisSay('Creating your checklist in the Agent tab.');}
+  if(/generate|create|make (an?|some)?\s*(image|picture|photo|poster|art)/.test(g)){
+    $('#prompt').value=t.replace(/^(please\s+)?(jarvis\s*,?\s*)?(generate|create|make)\s+(an?\s+)?(image|picture|photo|poster|art)\s*(of\s*)?/i,'');
+    $('#prompt-count').textContent=$('#prompt').value.length+' chars';switchTab('studio');runGeneration();
+    return jarvisSay('Starting generation in Studio.');
+  }
+  if(/clear chat/.test(g)){S.chat=[];save('jarvis_chat',S.chat);renderJarvisLog();return;}
+  // live chat or smart local coordinator
+  const persona=S.agents.filter(a=>a.on).map(a=>`${a.name}: ${a.role}`).join('; ');
+  chatText([...S.chat.slice(-10).map(m=>({role:m.role,content:m.text}))],{system:`You are Jarvis, a concise, capable AI assistant inside Banana Studio X. Active agents: ${persona}. Mode: ${S.jarvisMode}. You can also ask the user to try generating images, making checklists, or setting reminders.`})
+    .then(r=>jarvisSay(r||'I am listening.')).catch(()=>{
+      const replies=[
+        'I can generate images, build checklists, set reminders, enhance photos, and open any tab. What should we do?',
+        'Settings has your AI provider keys — connect Gemini, OpenAI, or OpenRouter for live conversation.',
+        'Try: "generate a neon city", "make a checklist for my trip", or "remind me in 5 minutes to stretch".'
+      ];jarvisSay(replies[Math.floor(Math.random()*replies.length)]);
+    });
+}
+function renderJarvisLog(){
+  const el=$('#jarvis-log');if(!el)return;
+  el.innerHTML=S.chat.slice(-50).map(m=>`<div class="msg ${m.role==='user'?'user':'ai'}">${esc(m.text)}</div>`).join('');
+  el.scrollTop=el.scrollHeight;
+}
+function renderAgents(){
+  $('#agents-list').innerHTML=S.agents.map(a=>`<div class="list-item row" style="justify-content:space-between;margin-top:6px">
+    <div style="min-width:0"><b>${esc(a.name)}</b><div class="tiny muted">${esc(a.role)}</div></div>
+    <label class="switch"><input type="checkbox" data-ag="${a.id}" ${a.on?'checked':''}></label></div>`).join('');
+  $$('[data-ag]',$('#agents-list')).forEach(i=>i.onchange=()=>{const a=S.agents.find(x=>x.id===i.dataset.ag);a.on=i.checked;save('agents',S.agents);});
+}
+let recognition=null;
+function toggleListen(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){toast('Voice input not supported in this browser','bad');$('#jarvis-input').focus();return;}
+  if(orbListening){recognition?.stop();return;}
+  recognition=new SR();recognition.lang='en-US';recognition.interimResults=false;
+  recognition.onstart=()=>{orbListening=true;$('#orb-box').classList.add('listening');$('#orb-core').textContent='LISTENING';};
+  recognition.onend=()=>{orbListening=false;$('#orb-box').classList.remove('listening');$('#orb-core').textContent='JARVIS';};
+  recognition.onerror=()=>toast('Mic unavailable','bad');
+  recognition.onresult=e=>{const t=e.results[0][0].transcript;$('#jarvis-input').value=t;jarvisUser(t);};
+  try{recognition.start();}catch{toast('Could not start mic','bad');}
+}
+
+/* ---------- Settings ---------- */
+function renderProviderFields(){
+  const p=S.settings.provider, s=S.settings;
+  const f=(key,label,type='text',ph='',hint='')=>`<div class="field"><label class="label">${label}</label>
+    <input type="${type}" data-set="${key}" value="${esc(s[key]||'')}" placeholder="${esc(ph)}">${hint?`<div class="tiny muted mt" style="margin-top:3px">${hint}</div>`:''}</div>`;
+  let html='';
+  if(p==='demo')html='<div class="hint-box">Demo mode creates procedural artwork and demo video completely offline. Add a provider key above to unlock real AI generation, chat, and LLM agent planning.</div>';
+  if(p==='gemini')html=f('geminiKey','API Key','password','AIza…','Get a key at aistudio.google.com')+f('geminiImage','Image Model','text',s.geminiImage)+
+    f('geminiVideo','Video Model (Veo)','text',s.geminiVideo)+f('geminiChat','Chat Model','text',s.geminiChat);
+  if(p==='openai')html=f('openaiKey','API Key','password','sk-…')+f('openaiImage','Image Model','text',s.openaiImage)+f('openaiChat','Chat Model','text',s.openaiChat);
+  if(p==='openrouter')html=f('openrouterKey','API Key','password','sk-or-…')+f('openrouterImage','Image Model (optional)','text','','Leave blank if your OpenRouter account has no image model')+f('openrouterChat','Chat Model','text',s.openrouterChat);
+  if(p==='custom')html=f('customBase','Base URL','text','http://127.0.0.1:1234/v1')+f('customKey','API Key (optional)','password')+
+    f('customImage','Image Model','text','', 'Leave blank to use Demo art')+f('customChat','Chat Model','text','');
+  if(p==='opencode')html=f('bridgeUrl','Local Bridge URL','text',s.bridgeUrl,'Run <code>python3 bridge.py</code> in this folder — lets the app use OpenCode free models for chat/prompts')+f('bridgeModel','OpenCode Model','text',s.bridgeModel);
+  $('#provider-fields').innerHTML=html;
+  $$('[data-set]',$('#provider-fields')).forEach(inp=>inp.oninput=()=>{S.settings[inp.dataset.set]=inp.value;saveSettings();updateStatus();});
+}
+function updateStorageStats(){
+  const kb=Math.round(DB.size()/1024);
+  $('#storage-stats').textContent=`${S.gallery.length} gallery image(s), ${S.history.length} history entries, ${Math.round(kb)} KB cached media in IndexedDB.`;
+}
+
+function bootAgent(){
+  // Navigation & settings
+  $('#set-provider').value=S.settings.provider;
+  $('#set-provider').onchange=e=>{S.settings.provider=e.target.value;saveSettings();updateStatus();renderProviderFields();};
+  $('#set-dark').onchange=e=>{S.settings.dark=e.target.checked;saveSettings();applyTheme();};
+  $('#set-auto-theme').onchange=e=>{S.settings.autoTheme=e.target.checked;saveSettings();applyTheme();};
+  $('#set-eye').onchange=e=>{S.settings.eye=e.target.checked;saveSettings();applyTheme();};
+  $('#set-tts').onchange=e=>{S.settings.tts=e.target.checked;saveSettings();};
+  $('#btn-test-conn').onclick=async()=>{
+    $('#conn-result').textContent='Testing…';
+    try{
+      if(S.settings.provider==='demo'){$('#conn-result').textContent='Demo mode is always ready (offline).';return;}
+      const r=await chatText([{role:'user',content:'Reply with the single word: OK'}]);
+      $('#conn-result').textContent='Connected ✓ '+(r||'').slice(0,60);
+    }catch(e){$('#conn-result').textContent='Failed: '+e.message;}
+  };
+  $('#btn-export-config').onclick=()=>{
+    const cfg={...S.settings,apiKeysIncluded:true};
+    download('data:application/json;base64,'+btoa(unescape(encodeURIComponent(JSON.stringify(cfg,null,2)))),'banana-studio-config.json');
+    toast('Config exported');
+  };
+  $('#btn-import-config').onclick=()=>$('#import-file').click();
+  $('#import-file').onchange=e=>{const f=e.target.files[0];if(!f)return;const fr=new FileReader();
+    fr.onload=()=>{try{const j=JSON.parse(fr.result);S.settings={...DEF_SETTINGS,...j};saveSettings();applyTheme();updateStatus();
+      $('#set-provider').value=S.settings.provider;renderProviderFields();toast('Config imported','good');}catch{toast('Invalid JSON','bad');}};fr.readAsText(f);};
+  $('#btn-clear-cache').onclick=async()=>{if(!confirm('Delete all cached/gallery images?'))return;await DB.clear();S.gallery=[];save('gallery',[]);renderGallery();updateStorageStats();toast('Cache cleared');};
+  renderProviderFields();updateStorageStats();
+
+  // History
+  $('#history-search').addEventListener('input',renderHistory);
+  $('#history-filters').onclick=e=>{const b=e.target.closest('[data-filter]');if(!b)return;historyFilter=b.dataset.filter;
+    $$('#history-filters .chip').forEach(c=>c.classList.toggle('active',c===b));renderHistory();};
+  $('#btn-history-clear').onclick=()=>{if(!confirm('Clear all history?'))return;S.history=[];save('history',[]);renderHistory();};
+  $('#btn-history-export').onclick=()=>TOOLS.export_data({});
+  renderHistory();
+
+  // Notes, reminders, agent
+  $('#btn-add-note').onclick=()=>{if(addNote($('#note-input').value)){$('#note-input').value='';}};
+  $('#note-input').addEventListener('keydown',e=>{if(e.key==='Enter')$('#btn-add-note').click();});
+  $('#btn-add-rem').onclick=()=>{if(addReminder($('#rem-text').value,$('#rem-min').value)){$('#rem-text').value='';toast('Reminder set','good');}};
+  $('#btn-agent-run').onclick=runAgent;
+  $('#btn-agent-stop').onclick=()=>{S.gen.cancel=true;S.gen.abort?.abort();};
+  $('#agent-engine').onclick=e=>{const b=e.target.closest('[data-engine]');if(!b)return;$$('#agent-engine button').forEach(x=>x.classList.toggle('active',x===b));};
+  $('#agent-templates').onclick=e=>{const b=e.target.closest('[data-goal]');if(!b)return;$('#agent-goal').value=b.dataset.goal;runAgent();};
+  renderNotes();renderReminders();
+
+  // Jarvis
+  initOrb();renderAgents();renderJarvisLog();
+  $('#btn-jarvis-send').onclick=()=>{const v=$('#jarvis-input').value;$('#jarvis-input').value='';jarvisUser(v);};
+  $('#jarvis-input').addEventListener('keydown',e=>{if(e.key==='Enter')$('#btn-jarvis-send').click();});
+  $('#btn-jarvis-mic').onclick=toggleListen;
+  $('#btn-jarvis-voice').onclick=()=>{S.settings.tts=!S.settings.tts;saveSettings();$('#btn-jarvis-voice').textContent='Voice replies: '+(S.settings.tts?'On':'Off');};
+  $('#btn-jarvis-voice').textContent='Voice replies: '+(S.settings.tts?'On':'Off');
+  $('#btn-jarvis-stop').onclick=()=>speechSynthesis?.cancel();
+  $('#btn-jarvis-agents').onclick=()=>switchTab('jarvis');
+  $('#btn-jarvis-mode').onclick=showJarvisModes;
+  $('#btn-jarvis-clear').onclick=()=>{S.chat=[];save('jarvis_chat',S.chat);renderJarvisLog();};
+  $('#btn-add-agent').onclick=()=>{const n=$('#new-agent-name').value.trim(),r=$('#new-agent-role').value.trim();
+    if(!n)return toast('Enter a name','bad');S.agents.push({id:uid(),name:n,role:r||'Custom assistant',on:true});save('agents',S.agents);
+    $('#new-agent-name').value='';$('#new-agent-role').value='';renderAgents();toast('Agent added','good');};
+
+  // Optional PWA service worker registration
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+  }
+  // Native back button handling (Android)
+  document.addEventListener('backbutton',e=>{e.preventDefault();if($('#modal-bg').classList.contains('open'))closeModal();else history.back();});
+}
+
+DB.init().then(()=>{
+  bootCore();bootAgent();checkReminders();
+  if(window.AndroidBridge?.showToast)nativeToast('Banana Studio X ready');
+});

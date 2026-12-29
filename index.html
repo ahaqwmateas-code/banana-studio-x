@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b14">
+<title>Banana Studio X — AI Content & Agent Suite</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{
+  --bg:#f4f7fc; --bg2:#ffffff; --panel:#ffffff; --panel2:#f8fafc; --line:#e2e8f0;
+  --text:#0f172a; --muted:#64748b; --accent:#3b82f6; --accent2:#8b5cf6; --accent-soft:rgba(59,130,246,.12);
+  --good:#10b981; --warn:#f59e0b; --bad:#ef4444; --shadow:0 8px 30px rgba(15,23,42,.08);
+  --radius:16px; --safe-b:env(safe-area-inset-bottom,0px);
+}
+html.dark{
+  --bg:#070b14; --bg2:#0b1220; --panel:#101827; --panel2:#0d1524; --line:#1e2b40;
+  --text:#e8eef9; --muted:#8da2bf; --accent:#4f8dff; --accent2:#a77bff; --accent-soft:rgba(79,141,255,.14);
+  --good:#34d399; --warn:#fbbf24; --bad:#f87171; --shadow:0 12px 36px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;font-size:14px;line-height:1.45}
+body{background-image:radial-gradient(900px 500px at 10% -10%,var(--accent-soft),transparent 60%),
+  radial-gradient(700px 400px at 95% 5%,rgba(139,92,246,.09),transparent 60%);background-attachment:fixed}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none}
+a{color:var(--accent);text-decoration:none}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:99px}
+.app{max-width:1360px;margin:0 auto;padding:0 14px calc(86px + var(--safe-b))}
+@media(min-width:900px){.app{padding:0 22px 32px}}
+
+/* Header */
+header{position:sticky;top:0;z-index:60;background:color-mix(in srgb,var(--bg) 86%,transparent);
+  backdrop-filter:blur(16px);border-bottom:1px solid var(--line);margin:0 -14px;padding:10px 14px}
+@media(min-width:900px){header{margin:0 -22px;padding:10px 22px}}
+.hrow{display:flex;align-items:center;gap:12px;max-width:1360px;margin:0 auto}
+.brand{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:grid;place-items:center;color:#fff;font-weight:800;font-size:17px;box-shadow:0 6px 18px var(--accent-soft)}
+.brand h1{font-size:15px;margin:0;font-weight:750;letter-spacing:-.2px;white-space:nowrap}
+.brand .sub{font-size:10.5px;color:var(--muted);white-space:nowrap}
+nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1;margin-left:10px}
+nav::-webkit-scrollbar{display:none}
+.nav-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;font-size:12.5px;
+  font-weight:600;color:var(--muted);white-space:nowrap;border:1px solid transparent;transition:.16s}
+.nav-btn:hover{background:var(--panel);color:var(--text)}
+.nav-btn.active{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
+.nav-btn svg{width:15px;height:15px}
+.hright{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:6px 9px;border-radius:99px;
+  border:1px solid var(--line);background:var(--panel);color:var(--muted);white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 8px var(--good)}
+.dot.warn{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.dot.bad{background:var(--bad);box-shadow:0 0 8px var(--bad)}
+.icon-btn{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--panel);
+  display:grid;place-items:center;color:var(--muted);transition:.15s}
+.icon-btn:hover{color:var(--text);border-color:var(--accent)}
+.icon-btn svg{width:16px;height:16px}
+@media(max-width:899px){
+  .hrow{flex-wrap:wrap;gap:8px}
+  nav{order:3;flex-basis:100%;margin-left:0}
+  .brand{flex:1}
+  .brand .sub{display:none}
+  .pill.hide-sm{display:none}
+}
+@media(max-width:520px){
+  header{padding:8px 12px}
+  .app{padding:0 10px calc(82px + var(--safe-b))}
+  #main-nav{display:none}
+  .bottom-nav{display:flex!important}
+  .brand h1{font-size:13.5px}
+}
+
+/* Bottom nav (mobile) */
+.bottom-nav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:70;
+  background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(16px);
+  border-top:1px solid var(--line);padding:6px 4px calc(6px + var(--safe-b));justify-content:space-around}
+.bnav{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;font-weight:600;color:var(--muted);padding:4px 0;border-radius:10px}
+.bnav svg{width:19px;height:19px}
+.bnav.active{color:var(--accent);background:var(--accent-soft)}
+
+/* Common components */
+.tab{display:none;animation:fade .22s ease}
+.tab.active{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:920px){.g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.g2,.g3{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
+.card.pad-sm{padding:12px}
+.card h2,.card h3{margin:0 0 12px;font-size:14px;font-weight:750;display:flex;align-items:center;gap:8px}
+.card h2 svg,.card h3 svg{width:16px;height:16px;color:var(--accent)}
+.muted{color:var(--muted)}
+.tiny{font-size:11px}
+.small{font-size:12px}
+.row{display:flex;align-items:center;gap:8px}
+.row.wrap{flex-wrap:wrap}
+.spread{justify-content:space-between}
+.mt{margin-top:12px}.mt2{margin-top:18px}
+.label{display:block;font-size:11.5px;font-weight:700;color:var(--muted);margin:0 0 6px;letter-spacing:.2px}
+input[type=text],input[type=password],input[type=url],input[type=number],select,textarea{
+  width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;
+  outline:none;transition:.15s;font-size:13px}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+textarea{resize:vertical;min-height:84px;line-height:1.5}
+input[type=range]{width:100%;accent-color:var(--accent);height:20px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 14px;border-radius:10px;
+  font-size:12.5px;font-weight:700;border:1px solid var(--line);background:var(--panel2);color:var(--text);transition:.15s;white-space:nowrap}
+.btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+.btn:active{transform:none}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.btn svg{width:15px;height:15px}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border-color:transparent;
+  box-shadow:0 8px 22px var(--accent-soft)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.good{background:var(--good);color:#04231a;border-color:transparent}
+.btn.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
+.btn.sm{padding:6px 10px;font-size:11.5px;border-radius:8px}
+.btn.block{width:100%}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:99px;border:1px solid var(--line);
+  background:var(--panel2);font-size:11.5px;font-weight:600;color:var(--muted);transition:.15s;white-space:nowrap}
+.chip:hover{border-color:var(--accent);color:var(--text)}
+.chip.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.seg{display:flex;gap:3px;padding:3px;border-radius:11px;background:var(--panel2);border:1px solid var(--line);overflow-x:auto}
+.seg button{flex:1;padding:7px 10px;border-radius:8px;font-size:11.5px;font-weight:650;color:var(--muted);white-space:nowrap}
+.seg button.active{background:var(--accent);color:#fff;box-shadow:0 4px 12px var(--accent-soft)}
+.progress{height:8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);overflow:hidden}
+.progress>div{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s;border-radius:99px}
+.empty{text-align:center;padding:28px 14px;color:var(--muted);font-size:12.5px}
+.empty svg{width:30px;height:30px;opacity:.45;margin-bottom:8px}
+
+/* Dropzones */
+.drop{border:1.5px dashed var(--line);border-radius:13px;background:var(--panel2);min-height:126px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;position:relative;overflow:hidden;
+  cursor:pointer;transition:.18s;text-align:center;padding:10px}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:rgba(0,0,0,.12)}
+.drop .hint{font-size:11.5px;color:var(--muted);z-index:1;pointer-events:none}
+.drop .hint b{display:block;color:var(--text);font-size:12px;margin-bottom:2px}
+.drop .x{position:absolute;top:6px;right:6px;z-index:2;width:24px;height:24px;border-radius:99px;
+  background:rgba(0,0,0,.6);color:#fff;display:none;place-items:center;font-size:14px}
+
+/* Stage / results */
+.stage{border-radius:14px;background:radial-gradient(circle at 50% 35%,var(--accent-soft),transparent 70%),var(--panel2);
+  border:1px solid var(--line);min-height:260px;display:grid;place-items:center;position:relative;overflow:hidden;padding:12px}
+.stage img,.stage video{max-width:100%;max-height:460px;border-radius:10px;display:block;box-shadow:var(--shadow)}
+.stage .placeholder{text-align:center;color:var(--muted);font-size:12.5px}
+.stage .placeholder svg{width:36px;height:36px;opacity:.4;margin-bottom:8px}
+.triple{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
+.triple .cell{border-radius:10px;overflow:hidden;background:rgba(0,0,0,.15);aspect-ratio:1;display:grid;place-items:center}
+.triple img{width:100%;height:100%;object-fit:cover;border-radius:0;box-shadow:none}
+@media(max-width:600px){.triple{grid-template-columns:1fr}.triple .cell{aspect-ratio:16/10}}
+.stage-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+
+/* Enhance compare */
+.compare{position:relative;overflow:hidden;border-radius:14px;border:1px solid var(--line);background:#000;
+  aspect-ratio:4/3;touch-action:none;user-select:none;width:100%}
+.compare img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.compare .after-clip{position:absolute;inset:0;overflow:hidden}
+.compare .after-clip img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.compare .line{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 12px rgba(0,0,0,.8);left:50%;pointer-events:none}
+.compare .handle{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;
+  background:#fff;color:#111;display:grid;place-items:center;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:none;font-weight:800}
+.compare .tag{position:absolute;top:8px;font-size:10px;font-weight:700;padding:3px 7px;border-radius:6px;background:rgba(0,0,0,.6);color:#fff;z-index:3}
+.compare .tag.l{left:8px}.compare .tag.r{right:8px}
+.slider-row{display:flex;align-items:center;gap:10px;margin:8px 0}
+.slider-row label{width:96px;font-size:11.5px;font-weight:650;color:var(--muted);flex-shrink:0}
+.slider-row output{width:42px;text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* Gallery */
+.gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:10px}
+.tile{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel2);display:flex;flex-direction:column}
+.tile .thumb{aspect-ratio:1;background:#0a0f1c;display:grid;place-items:center;overflow:hidden;position:relative}
+.tile .thumb img{width:100%;height:100%;object-fit:cover}
+.tile .meta{padding:8px 9px;display:flex;flex-direction:column;gap:6px}
+.tile .title{font-size:11.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .cat{font-size:10px;color:var(--muted)}
+.tile .acts{display:flex;gap:5px}
+
+/* Jarvis orb */
+.jarvis-wrap{display:flex;flex-direction:column;align-items:center;gap:14px;padding:8px 0}
+.orb-box{position:relative;width:220px;height:220px;display:grid;place-items:center;cursor:pointer;touch-action:manipulation}
+.orb-box canvas{width:100%;height:100%;border-radius:50%}
+.orb-core{position:absolute;width:104px;height:104px;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(circle at 35% 30%,#8bc4ff,#2b6cff 55%,#0a245c);box-shadow:0 0 42px rgba(59,130,246,.65),inset 0 0 24px rgba(255,255,255,.35);
+  color:#fff;font-weight:800;font-size:12px;letter-spacing:1px;transition:.2s}
+.orb-box.listening .orb-core{transform:scale(1.08);box-shadow:0 0 60px rgba(79,141,255,.9)}
+.chat-log{height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:12px;
+  background:var(--panel2);border:1px solid var(--line)}
+.msg{max-width:86%;padding:8px 11px;border-radius:12px;font-size:12.5px;white-space:pre-wrap;word-break:break-word}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:3px}
+.msg.ai{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:3px}
+.msg.sys{align-self:center;background:transparent;color:var(--muted);font-size:10.5px;text-align:center}
+
+/* Agent */
+.plan{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.step{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-size:12px}
+.step .num{width:20px;height:20px;border-radius:99px;display:grid;place-items:center;font-size:10px;font-weight:800;
+  background:var(--line);color:var(--muted);flex-shrink:0}
+.step.run{border-color:var(--accent);background:var(--accent-soft)}
+.step.run .num{background:var(--accent);color:#fff}
+.step.done{border-color:color-mix(in srgb,var(--good) 45%,transparent)}
+.step.done .num{background:var(--good);color:#04231a}
+.step.fail{border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+.step.fail .num{background:var(--bad);color:#fff}
+.list-item{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);font-size:12.5px}
+.list-item.done span.t{text-decoration:line-through;color:var(--muted)}
+
+/* Settings & misc */
+.field{margin-bottom:12px}
+.field.row{align-items:end}
+.switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;font-weight:600}
+.switch input{width:36px;height:20px;appearance:none;background:var(--line);border-radius:99px;position:relative;transition:.2s;cursor:pointer}
+.switch input:checked{background:var(--accent)}
+.switch input:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.switch input:checked:after{transform:translateX(16px)}
+#eye-comfort{position:fixed;inset:0;pointer-events:none;z-index:99;background:#ffb86b;opacity:0;mix-blend-mode:multiply;transition:opacity .3s}
+#eye-comfort.on{opacity:.16}
+#toast-wrap{position:fixed;right:14px;bottom:calc(80px + var(--safe-b));z-index:100;display:flex;flex-direction:column;gap:8px;max-width:min(360px,90vw)}
+@media(min-width:900px){#toast-wrap{bottom:18px}}
+.toast{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;
+  padding:10px 13px;font-size:12.5px;box-shadow:var(--shadow);animation:fade .2s}
+.toast.bad{border-left-color:var(--bad)}.toast.good{border-left-color:var(--good)}
+.modal-bg{position:fixed;inset:0;background:rgba(2,6,20,.7);backdrop-filter:blur(4px);z-index:90;display:none;
+  place-items:center;padding:16px}
+.modal-bg.open{display:grid}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;width:min(460px,100%);box-shadow:var(--shadow)}
+.modal h3{margin:0 0 10px;font-size:15px}
+.kbd{font-size:10px;padding:2px 5px;border:1px solid var(--line);border-radius:5px;background:var(--panel2);color:var(--muted)}
+.divider{height:1px;background:var(--line);margin:14px 0}
+.hint-box{border-radius:10px;padding:10px 12px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);font-size:11.5px;color:var(--text)}
+.warn-box{border-radius:10px;padding:10px 12px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.3);font-size:11.5px}
+</style>
+</head>
+<body>
+<div id="eye-comfort"></div>
+
+<header>
+  <div class="hrow">
+    <div class="brand">
+      <div class="logo">BX</div>
+      <div><h1>Banana Studio X</h1><div class="sub">AI Content Generator &amp; Agent Suite</div></div>
+    </div>
+    <nav id="main-nav">
+      <button class="nav-btn active" data-tab="studio"><span data-ico="wand"></span><span>Studio</span></button>
+      <button class="nav-btn" data-tab="enhance"><span data-ico="sliders"></span><span>Enhance</span></button>
+      <button class="nav-btn" data-tab="gallery"><span data-ico="grid"></span><span>Gallery</span></button>
+      <button class="nav-btn" data-tab="agent"><span data-ico="bot"></span><span>AI Agent</span></button>
+      <button class="nav-btn" data-tab="jarvis"><span data-ico="orbit"></span><span>Jarvis</span></button>
+      <button class="nav-btn" data-tab="history"><span data-ico="history"></span><span>History</span></button>
+      <button class="nav-btn" data-tab="settings"><span data-ico="settings"></span><span>Settings</span></button>
+    </nav>
+    <div class="hright">
+      <span class="pill hide-sm" id="status-pill"><span class="dot warn" id="status-dot"></span><span id="status-text">Demo mode</span></span>
+      <button class="icon-btn" id="btn-eye" title="Eye Comfort Shield"><span data-ico="eye"></span></button>
+      <button class="icon-btn" id="btn-theme" title="Toggle theme"><span data-ico="moon"></span></button>
+    </div>
+  </div>
+</header>
+
+<main class="app">
+
+<!-- ============ STUDIO ============ -->
+<section class="tab active" id="tab-studio">
+  <div class="grid g2" style="grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:start" id="studio-layout">
+    <div class="grid" style="gap:14px">
+      <div class="card">
+        <h2><span data-ico="wand"></span> Creation Studio <span class="pill" style="margin-left:auto" id="mode-badge">Text → Image</span></h2>
+        <div class="seg" id="gen-mode">
+          <button class="active" data-mode="text">Text → Image</button>
+          <button data-mode="img2img">Image → Image</button>
+          <button data-mode="mix">Mix / Fusion</button>
+          <button data-mode="triple">Triple Compare</button>
+          <button data-mode="batch">Batch</button>
+          <button data-mode="video">Video</button>
+        </div>
+        <div class="mt">
+          <label class="label" for="prompt">Prompt</label>
+          <textarea id="prompt" placeholder="Describe what you want to create… e.g. cinematic neon cyberpunk street at night, reflections on wet asphalt, 35mm film"></textarea>
+          <div class="row wrap mt" style="gap:6px">
+            <button class="btn sm" id="btn-ai-prompt"><span data-ico="spark"></span> AI Enhance Prompt</button>
+            <button class="btn sm" id="btn-random-prompt"><span data-ico="shuffle"></span> Surprise Me</button>
+            <button class="btn sm" id="btn-clear-prompt">Clear</button>
+            <span class="tiny muted" id="prompt-count" style="margin-left:auto">0 chars</span>
+          </div>
+        </div>
+        <div class="mt2">
+          <label class="label">Reference Images <span class="tiny muted">(optional · drag, tap, or paste)</span></label>
+          <div class="grid g2" style="gap:10px">
+            <div class="drop" id="drop-1"><img alt="" id="prev-1" style="display:none"><button class="x" id="clear-1">×</button>
+              <div class="hint" id="hint-1"><b>Slot 1</b>Tap to upload</div><input type="file" id="file-1" accept="image/*" hidden></div>
+            <div class="drop" id="drop-2"><img alt="" id="prev-2" style="display:none"><button class="x" id="clear-2">×</button>
+              <div class="hint" id="hint-2"><b>Slot 2</b>Tap to upload</div><input type="file" id="file-2" accept="image/*" hidden></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3><span data-ico="palette"></span> Style &amp; Composition</h3>
+        <div class="field"><label class="label">Artistic Style</label>
+          <div class="chips" id="style-chips"></div>
+          <div class="row mt" style="gap:6px"><input type="text" id="custom-style" placeholder="Or type a custom style…">
+            <button class="btn sm" id="btn-add-style">Add</button></div>
+        </div>
+        <div class="field"><label class="label">Aspect Ratio / Dimensions</label>
+          <div class="chips" id="ratio-chips"></div>
+          <div class="row mt" style="gap:8px">
+            <div style="flex:1"><label class="label tiny">Width</label><input type="number" id="custom-w" value="1024" min="256" max="2048" step="64"></div>
+            <div style="flex:1"><label class="label tiny">Height</label><input type="number" id="custom-h" value="1024" min="256" max="2048" step="64"></div>
+          </div>
+        </div>
+        <div class="field row" style="gap:10px">
+          <div style="flex:1"><label class="label">Batch Count <span class="tiny muted" id="batch-val">1</span></label>
+            <input type="range" id="batch-count" min="1" max="4" value="1"></div>
+          <div style="flex:1"><label class="label">Creativity <span class="tiny muted" id="creativity-val">70%</span></label>
+            <input type="range" id="creativity" min="0" max="100" value="70"></div>
+        </div>
+        <div class="row wrap" style="gap:8px">
+          <button class="btn primary" id="btn-generate" style="flex:1"><span data-ico="spark"></span><span id="gen-label">Generate</span></button>
+          <button class="btn danger" id="btn-stop" disabled>Stop</button>
+        </div>
+        <div class="mt" id="progress-wrap" style="display:none">
+          <div class="row spread tiny muted"><span id="progress-label">Working…</span><span id="progress-pct">0%</span></div>
+          <div class="progress mt" style="height:6px"><div id="progress-bar"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="position:sticky;top:76px">
+      <h2><span data-ico="image"></span> Output Stage <span class="pill" style="margin-left:auto" id="result-provider">—</span></h2>
+      <div class="stage" id="stage">
+        <div class="placeholder"><span data-ico="image"></span><div>Your creation will appear here</div></div>
+      </div>
+      <div class="stage-actions" id="stage-actions" style="display:none">
+        <button class="btn sm primary" id="btn-download"><span data-ico="download"></span> Download</button>
+        <button class="btn sm" id="btn-to-enhance"><span data-ico="sliders"></span> Enhance</button>
+        <button class="btn sm" id="btn-save-gallery"><span data-ico="heart"></span> Save to Gallery</button>
+        <button class="btn sm" id="btn-use-1">Use as Slot 1</button>
+        <button class="btn sm" id="btn-use-2">Use as Slot 2</button>
+        <button class="btn sm" id="btn-run-agent-on"><span data-ico="bot"></span> Agent: Improve This</button>
+      </div>
+      <div class="hint-box mt">Real generation works with your own key in <b>Settings</b> (Gemini, OpenAI, OpenRouter, or custom endpoint). No key? <b>Demo mode</b> creates procedural art offline so everything stays usable.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ENHANCE ============ -->
+<section class="tab" id="tab-enhance">
+  <div class="grid g2" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start">
+    <div class="card">
+      <h2><span data-ico="sliders"></span> Before / After Enhancer</h2>
+      <div class="compare" id="compare" style="display:none">
+        <img id="comp-before" alt="before">
+        <div class="after-clip" id="comp-clip"><img id="comp-after" alt="after"></div>
+        <span class="tag l">BEFORE</span><span class="tag r">AFTER</span>
+        <div class="line" id="comp-line"></div><div class="handle" id="comp-handle">⇄</div>
+      </div>
+      <div class="empty" id="enh-empty"><span data-ico="image"></span><div>Load an image from Studio, upload one, or pick from Gallery</div>
+        <button class="btn primary mt" id="btn-enh-upload"><span data-ico="upload"></span> Upload Image</button>
+        <input type="file" id="enh-file" accept="image/*" hidden></div>
+      <div class="row wrap mt" style="gap:6px" id="enh-actions" style="display:none">
+        <button class="btn sm" id="btn-enh-from-studio">From Studio</button>
+        <button class="btn sm" id="btn-enh-undo">Undo</button>
+        <button class="btn sm" id="btn-enh-redo">Redo</button>
+        <button class="btn sm" id="btn-enh-reset">Reset</button>
+        <button class="btn sm primary" id="btn-enh-export" style="margin-left:auto"><span data-ico="download"></span> Export</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3><span data-ico="spark"></span> Enhancement Controls</h3>
+      <label class="label">Quick Presets</label>
+      <div class="chips" id="enh-presets">
+        <button class="chip active" data-preset="auto">Auto</button>
+        <button class="chip" data-preset="portrait">Portrait</button>
+        <button class="chip" data-preset="landscape">Landscape</button>
+        <button class="chip" data-preset="product">Product</button>
+        <button class="chip" data-preset="cinematic">Cinematic</button>
+        <button class="chip" data-preset="action">Action</button>
+      </div>
+      <div class="divider"></div>
+      <div id="enh-sliders">
+        <div class="slider-row"><label>Brightness</label><input type="range" id="e-bright" min="-50" max="50" value="0"><output id="o-bright">0</output></div>
+        <div class="slider-row"><label>Contrast</label><input type="range" id="e-contrast" min="-50" max="60" value="0"><output id="o-contrast">0</output></div>
+        <div class="slider-row"><label>Saturation</label><input type="range" id="e-sat" min="-60" max="60" value="0"><output id="o-sat">0</output></div>
+        <div class="slider-row"><label>Warmth</label><input type="range" id="e-warm" min="-50" max="50" value="0"><output id="o-warm">0</output></div>
+        <div class="slider-row"><label>Sharpness</label><input type="range" id="e-sharp" min="0" max="100" value="0"><output id="o-sharp">0</output></div>
+        <div class="slider-row"><label>Vignette</label><input type="range" id="e-vig" min="0" max="80" value="0"><output id="o-vig">0</output></div>
+        <div class="slider-row"><label>Upscale</label><input type="range" id="e-scale" min="100" max="300" step="25" value="100"><output id="o-scale">1×</output></div>
+      </div>
+      <div class="hint-box mt">All processing runs locally in your browser using Canvas — no upload, works offline.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ GALLERY ============ -->
+<section class="tab" id="tab-gallery">
+  <div class="card">
+    <div class="row wrap spread">
+      <h2 style="margin:0"><span data-ico="grid"></span> My Creations <span class="pill" id="gallery-count">0</span></h2>
+      <div class="row wrap"><input type="text" id="gallery-search" placeholder="Search your creations…" style="width:190px">
+        <button class="btn sm danger" id="btn-gallery-clear">Clear All</button></div>
+    </div>
+    <div class="gallery-grid mt" id="my-gallery"></div>
+    <div class="empty" id="my-gallery-empty"><span data-ico="image"></span><div>No saved creations yet — generate something and tap “Save to Gallery”</div></div>
+  </div>
+  <div class="card mt2">
+    <div class="row wrap spread">
+      <h2 style="margin:0"><span data-ico="spark"></span> Curated Prompt Library <span class="pill">10</span></h2>
+      <div class="chips" id="gallery-filters"></div>
+    </div>
+    <div class="gallery-grid mt" id="curated-grid"></div>
+  </div>
+</section>
+
+<!-- ============ AI AGENT ============ -->
+<section class="tab" id="tab-agent">
+  <div class="grid g2" style="grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:start">
+    <div class="card">
+      <h2><span data-ico="bot"></span> AI Agent <span class="pill" style="margin-left:auto" id="agent-mode-pill">Local Planner</span></h2>
+      <div class="seg" id="agent-engine">
+        <button class="active" data-engine="auto">Auto</button>
+        <button data-engine="local">Local (offline)</button>
+        <button data-engine="llm">LLM Tool-Use</button>
+      </div>
+      <div class="mt">
+        <label class="label" for="agent-goal">What do you need done?</label>
+        <textarea id="agent-goal" placeholder="e.g. Make 3 cyberpunk city posters in 16:9, enhance them, save to gallery, and add a checklist to publish them tomorrow"></textarea>
+        <div class="row wrap mt">
+          <button class="btn primary" id="btn-agent-run"><span data-ico="play"></span> Run Agent</button>
+          <button class="btn danger" id="btn-agent-stop" disabled>Stop</button>
+        </div>
+      </div>
+      <div class="mt2"><label class="label">One-Click Missions</label>
+        <div class="chips" id="agent-templates">
+          <button class="chip" data-goal="Create 3 cinematic cyberpunk city images in 16:9 and enhance them">Cyberpunk Poster Pack</button>
+          <button class="chip" data-goal="Generate 4 product photos of a luxury coffee mug on marble, cinematic lighting, save them to gallery">Product Photo Set</button>
+          <button class="chip" data-goal="Write a 5-step checklist for launching a YouTube channel about AI art and save it as a note">Launch Checklist</button>
+          <button class="chip" data-goal="Generate a fantasy dragon image and improve the prompt with AI first">Prompt + Image</button>
+          <button class="chip" data-goal="Remind me in 1 minute to take a break">Set Reminder</button>
+          <button class="chip" data-goal="Export all my data as JSON">Export My Data</button>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <label class="label">Execution Plan &amp; Live Log</label>
+      <div class="plan" id="agent-plan"><div class="empty" style="padding:14px">Describe a goal above or pick a mission — the agent breaks it into real steps and executes them.</div></div>
+      <div class="tiny muted mt" id="agent-result"></div>
+    </div>
+    <div class="grid" style="gap:14px">
+      <div class="card">
+        <h3><span data-ico="check"></span> Notes &amp; Checklists</h3>
+        <div class="row" style="gap:6px"><input type="text" id="note-input" placeholder="Quick note or task…"><button class="btn sm primary" id="btn-add-note">Add</button></div>
+        <div class="mt" id="notes-list"></div>
+      </div>
+      <div class="card">
+        <h3><span data-ico="bell"></span> Reminders</h3>
+        <div class="row" style="gap:6px">
+          <input type="text" id="rem-text" placeholder="Reminder text…" style="flex:1.4">
+          <input type="number" id="rem-min" value="1" min="1" max="1440" style="width:64px" title="Minutes">
+          <button class="btn sm primary" id="btn-add-rem">Set</button>
+        </div>
+        <div class="tiny muted mt">Minutes from now · uses in-app toast and browser notification if permitted.</div>
+        <div id="rem-list" class="mt"></div>
+      </div>
+      <div class="card">
+        <h3><span data-ico="shield"></span> Agent Capabilities</h3>
+        <div class="tiny muted" style="line-height:1.7">
+          • Generates images via your configured AI provider (or offline demo)<br>
+          • Enhances &amp; exports images locally<br>
+          • Creates notes, checklists, and timed reminders<br>
+          • Searches history, runs prompts, saves to gallery<br>
+          • Exports all your data as JSON<br>
+          • With an LLM key, plans &amp; calls these tools autonomously
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ JARVIS ============ -->
+<section class="tab" id="tab-jarvis">
+  <div class="grid g2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start">
+    <div class="card jarvis-wrap">
+      <div class="orb-box" id="orb-box" title="Tap to speak · long-press for mode">
+        <canvas id="orb-canvas" width="440" height="440"></canvas>
+        <div class="orb-core" id="orb-core">JARVIS</div>
+      </div>
+      <div class="row wrap" style="justify-content:center;gap:6px">
+        <button class="btn sm primary" id="btn-jarvis-mic"><span data-ico="mic"></span> Speak</button>
+        <button class="btn sm" id="btn-jarvis-voice"><span data-ico="volume"></span> Voice replies: On</button>
+        <button class="btn sm" id="btn-jarvis-stop">Stop Speaking</button>
+      </div>
+      <div class="row wrap" style="justify-content:center;gap:6px">
+        <span class="pill" id="jarvis-mode">Mode: Balanced</span>
+        <button class="btn sm" id="btn-jarvis-agents"><span data-ico="bot"></span> Agents</button>
+        <button class="btn sm" id="btn-jarvis-clear">Clear Chat</button>
+      </div>
+      <div class="divider" style="width:100%"></div>
+      <div class="chat-log" id="jarvis-log"></div>
+      <div class="row" style="width:100%;gap:6px">
+        <input type="text" id="jarvis-input" placeholder="Ask Jarvis or tell it what to do…">
+        <button class="btn primary" id="btn-jarvis-send">Send</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3><span data-ico="bot"></span> AI Agents Manager</h3>
+      <div class="tiny muted">Toggle personas or add your own. Jarvis routes requests to the right agent.</div>
+      <div class="mt" id="agents-list"></div>
+      <div class="divider"></div>
+      <label class="label">Add Custom Agent</label>
+      <div class="field"><input type="text" id="new-agent-name" placeholder="Agent name (e.g. Copywriter)"></div>
+      <div class="field"><input type="text" id="new-agent-role" placeholder="What it does (e.g. writes punchy ad copy)"></div>
+      <button class="btn sm primary" id="btn-add-agent">Add Agent</button>
+      <div class="hint-box mt">Jarvis can trigger real actions too — try “generate a sunset image”, “make a checklist for my trip”, or “open settings”.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HISTORY ============ -->
+<section class="tab" id="tab-history">
+  <div class="card">
+    <div class="row wrap spread">
+      <h2 style="margin:0"><span data-ico="history"></span> History <span class="pill" id="history-count">0</span></h2>
+      <div class="row wrap"><input type="text" id="history-search" placeholder="Search prompts &amp; actions…" style="width:200px">
+        <button class="btn sm" id="btn-history-export">Export JSON</button>
+        <button class="btn sm danger" id="btn-history-clear">Clear</button></div>
+    </div>
+    <div class="chips mt" id="history-filters">
+      <button class="chip active" data-filter="all">All</button>
+      <button class="chip" data-filter="image">Images</button>
+      <button class="chip" data-filter="video">Videos</button>
+      <button class="chip" data-filter="agent">Agent</button>
+      <button class="chip" data-filter="chat">Chat</button>
+    </div>
+    <div id="history-list" class="mt"></div>
+  </div>
+</section>
+
+<!-- ============ SETTINGS ============ -->
+<section class="tab" id="tab-settings">
+  <div class="grid g2" style="align-items:start">
+    <div class="card">
+      <h2><span data-ico="settings"></span> AI Providers &amp; Keys</h2>
+      <div class="field"><label class="label">Active Provider</label>
+        <select id="set-provider">
+          <option value="demo">Demo (offline procedural art)</option>
+          <option value="gemini">Google Gemini (Imagen / Flash Image / Veo)</option>
+          <option value="openai">OpenAI (gpt-image / DALL·E)</option>
+          <option value="openrouter">OpenRouter (chat + image models)</option>
+          <option value="custom">Custom OpenAI-compatible endpoint</option>
+          <option value="opencode">OpenCode Bridge (text via local CLI)</option>
+        </select>
+      </div>
+      <div id="provider-fields"></div>
+      <button class="btn sm primary mt" id="btn-test-conn">Test Connection</button>
+      <div class="tiny muted mt" id="conn-result"></div>
+      <div class="warn-box mt">Keys are saved only in this browser's local storage and sent directly to the provider you choose. Do not use this app on a shared device with secret keys.</div>
+    </div>
+    <div class="grid" style="gap:14px">
+      <div class="card">
+        <h3><span data-ico="eye"></span> Appearance</h3>
+        <label class="switch"><input type="checkbox" id="set-dark"> Dark theme</label><br>
+        <label class="switch mt"><input type="checkbox" id="set-auto-theme"> Automatic day/night theme</label><br>
+        <label class="switch mt"><input type="checkbox" id="set-eye"> Eye Comfort Shield</label><br>
+        <label class="switch mt"><input type="checkbox" id="set-tts" checked> Jarvis voice replies</label>
+      </div>
+      <div class="card">
+        <h3><span data-ico="shield"></span> Data &amp; Backup</h3>
+        <div class="tiny muted" id="storage-stats">Calculating…</div>
+        <div class="row wrap mt">
+          <button class="btn sm" id="btn-export-config"><span data-ico="download"></span> Export Config JSON</button>
+          <button class="btn sm" id="btn-import-config">Import Config</button>
+          <input type="file" id="import-file" accept="application/json" hidden>
+          <button class="btn sm danger" id="btn-clear-cache">Clear Cached Images</button>
+        </div>
+        <div class="divider"></div>
+        <div class="tiny muted"><b>About:</b> Banana Studio X is an independent, clean-room upgrade inspired by the AI Content Generator Studio. It has no cracked licenses, billing bypasses, or fake admin features.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<nav class="bottom-nav" id="bottom-nav">
+  <button class="bnav active" data-tab="studio"><span data-ico="wand"></span><span>Studio</span></button>
+  <button class="bnav" data-tab="enhance"><span data-ico="sliders"></span><span>Enhance</span></button>
+  <button class="bnav" data-tab="gallery"><span data-ico="grid"></span><span>Gallery</span></button>
+  <button class="bnav" data-tab="agent"><span data-ico="bot"></span><span>Agent</span></button>
+  <button class="bnav" data-tab="jarvis"><span data-ico="orbit"></span><span>Jarvis</span></button>
+  <button class="bnav" data-tab="settings"><span data-ico="settings"></span><span>More</span></button>
+</nav>
+
+<div id="toast-wrap"></div>
+<div class="modal-bg" id="modal-bg"><div class="modal" id="modal-box"></div></div>
+
+<script src="app.js"></script>
+<script src="agent.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "Banana Studio X — AI Content & Agent Suite",
+  "short_name": "Banana Studio X",
+  "description": "AI image & video studio, enhancer, gallery, Jarvis voice companion, and task-executing AI agent.",
+  "start_url": "index.html",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
+  "icons": []
+}
