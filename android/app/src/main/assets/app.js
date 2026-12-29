@@ -676,7 +676,8 @@ function renderCurated(){
       <div class="meta"><div class="title">${esc(c.title)}</div><div class="cat">${esc(c.cat)} · ${esc(c.ratio)}</div>
       <div class="acts"><button class="btn sm primary" data-apply="${i}" style="flex:1">Apply to Studio</button></div></div></div>`).join('');
   $('#curated-grid').querySelectorAll('[data-preview]').forEach((el,i)=>{
-    demoArt(c=>c, el.dataset.preview.split('|')[1], 320,320,0).then(u=>el.innerHTML=`<img src="${u}" alt="${esc(list[i].title)}">`);
+    const bits=el.dataset.preview.split('|');
+    demoArt(bits[2], bits[1], 320,320,0).then(u=>el.innerHTML=`<img src="${u}" alt="${esc(list[i].title)}">`);
   });
   $('#curated-grid').onclick=e=>{
     const b=e.target.closest('[data-apply]');if(!b)return;

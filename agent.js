@@ -414,7 +414,7 @@ function bootAgent(){
   $('#btn-jarvis-voice').textContent='Voice replies: '+(S.settings.tts?'On':'Off');
   $('#btn-jarvis-stop').onclick=()=>speechSynthesis?.cancel();
   $('#btn-jarvis-agents').onclick=()=>switchTab('jarvis');
-  $('#btn-jarvis-mode').onclick=showJarvisModes;
+  $('#jarvis-mode').onclick=showJarvisModes;
   $('#btn-jarvis-clear').onclick=()=>{S.chat=[];save('jarvis_chat',S.chat);renderJarvisLog();};
   $('#btn-add-agent').onclick=()=>{const n=$('#new-agent-name').value.trim(),r=$('#new-agent-role').value.trim();
     if(!n)return toast('Enter a name','bad');S.agents.push({id:uid(),name:n,role:r||'Custom assistant',on:true});save('agents',S.agents);
