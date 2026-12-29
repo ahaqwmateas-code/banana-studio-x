@@ -109,11 +109,13 @@ const S={
   enhance:{before:null,after:null,params:{bright:0,contrast:0,sat:0,warm:0,sharp:0,vig:0,scale:100},undo:[],redo:[],split:50}
 };
 const DEF_SETTINGS={
-  provider:'demo', dark:true, autoTheme:false, eye:false, tts:true,
+  provider:'pollinations', dark:true, autoTheme:false, eye:false, tts:true,
   geminiKey:'', geminiImage:'gemini-2.5-flash-image', geminiVideo:'veo-3.0-generate-001', geminiChat:'gemini-2.5-flash',
   openaiKey:'', openaiImage:'gpt-image-1', openaiChat:'gpt-4o-mini',
   openrouterKey:'', openrouterImage:'', openrouterChat:'openai/gpt-4o-mini',
   customBase:'', customKey:'', customImage:'', customChat:'',
+  arenaKey:'', arenaChat:'arena-auto',
+  cfAccount:'', cfToken:'', cfImage:'@cf/black-forest-labs/flux-1-schnell', cfChat:'@cf/google/gemma-4-26b-a4b-it',
   bridgeUrl:'http://127.0.0.1:8787', bridgeModel:'opencode/big-pickle'
 };
 S.settings={...DEF_SETTINGS,...S.settings};
@@ -184,15 +186,16 @@ function applyTheme(){
 }
 window.applyTheme=applyTheme;
 function updateStatus(){
-  const p=S.settings.provider, map={demo:'Demo mode',gemini:'Gemini',openai:'OpenAI',openrouter:'OpenRouter',custom:'Custom API',opencode:'OpenCode Bridge'};
+  const p=S.settings.provider, map={demo:'Offline Demo',pollinations:'Pollinations Free',arena:'Arena.ai',cloudflare:'Cloudflare AI',gemini:'Gemini',openai:'OpenAI',openrouter:'OpenRouter',custom:'Custom API',opencode:'OpenCode Bridge'};
   $('#status-text').textContent=map[p]||p;
   const dot=$('#status-dot');
-  const ready = p==='demo' || p==='opencode' ||
+  const ready = p==='demo' || p==='opencode' || p==='pollinations' ||
+    (p==='arena'&&S.settings.arenaKey) || (p==='cloudflare'&&S.settings.cfAccount&&S.settings.cfToken) ||
     (p==='gemini'&&S.settings.geminiKey) || (p==='openai'&&S.settings.openaiKey) ||
     (p==='openrouter'&&S.settings.openrouterKey) || (p==='custom'&&S.settings.customBase);
   dot.className='dot'+(ready?'':' warn');
   $('#result-provider').textContent=map[p]||p;
-  $('#agent-mode-pill').textContent=S.settings.provider==='demo'?'Local Planner':'LLM Tool-Use Ready';
+  $('#agent-mode-pill').textContent=(S.settings.provider==='demo'||S.settings.provider==='pollinations')?'Local Planner':'LLM Tool-Use Ready';
 }
 window.updateStatus=updateStatus;
 
@@ -350,12 +353,54 @@ function fullPrompt(prompt,style,w,h){
 function imagesToGeminiParts(slots){
   return slots.filter(Boolean).map(s=>{const q=dataUrlParts(s.dataUrl);return q?{inline_data:{mime_type:q.mime,data:q.data}}:null;}).filter(Boolean);
 }
+async function reqBlob(url,opts={}){
+  const ctl=new AbortController();S.gen.abort=ctl;
+  const timer=setTimeout(()=>ctl.abort(),opts.timeout||120000);
+  try{
+    const r=await (window.__nativeFetch||fetch)(url,{...opts,signal:opts.signal||ctl.signal});
+    if(!r.ok){let txt='';try{txt=await r.text();}catch{}
+      let msg=txt;try{const j=JSON.parse(txt);msg=j?.error?.message||j?.message||j?.error?.code||txt;}catch{}
+      throw new Error(msg||`HTTP ${r.status}`);}
+    const blob=await r.blob();
+    if(blob.type&&blob.type.includes('json'))throw new Error((await blob.text()).slice(0,200));
+    return await new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=rej;f.readAsDataURL(blob);});
+  } finally {clearTimeout(timer);if(S.gen.abort===ctl)S.gen.abort=null;}
+}
+async function pollinationsImage(fp,w,h,idx=0){
+  const W=Math.min(768,Math.max(256,Math.round(w||768))),H=Math.min(768,Math.max(256,Math.round(h||768)));
+  const seed=(hashStr(fp)+idx*7919)>>>0;
+  const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(fp.slice(0,900))}?width=${W}&height=${H}&seed=${seed}&nologo=true`;
+  try{
+    const dataUrl=await reqBlob(url,{method:'GET'});
+    return {dataUrl,provider:'Pollinations Free',model:'sana'};
+  }catch(e){
+    throw new Error(`Pollinations Free: ${e.message}\n(Free limit: 1 image / 45 sec. Try again shortly, use Cloudflare free tier, or switch to Offline Demo.)`);
+  }
+}
+async function cloudflareRun(model,body){
+  const s=S.settings;
+  if(!s.cfAccount||!s.cfToken)throw new Error('Cloudflare Account ID and API Token required in Settings (free at dash.cloudflare.com).');
+  return await reqJSON(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(s.cfAccount.trim())}/ai/run/${encodeURIComponent(model)}`,
+    {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+s.cfToken.trim()},body:JSON.stringify(body)});
+}
 
 async function chatText(messages,opts={}){
   const s=S.settings, p=s.provider;
   const sys=opts.system||'You are a helpful, concise AI creative assistant.';
   const body=[{role:'system',content:sys},...messages];
-  if(p==='demo')throw new Error('Add an API key in Settings to enable live chat/LLM features.');
+  if(p==='demo')throw new Error('Demo mode is offline. Choose Arena.ai (free key) for live chat, or use the local Agent planner.');
+  if(p==='pollinations')throw new Error('Pollinations Free provides images only. Add a free Arena.ai key in Settings for live chat and LLM Agent planning (local Agent works offline).');
+  if(p==='arena'){
+    if(!s.arenaKey)throw new Error('Arena.ai API key missing. Create a free key at platform.arena.ai (router credits need no card).');
+    const j=await reqJSON('https://api.arena.ai/v1/chat/completions',
+      {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+s.arenaKey.trim()},
+       body:JSON.stringify({model:s.arenaChat||'arena-auto',messages:body})});
+    return j.choices?.[0]?.message?.content||'';
+  }
+  if(p==='cloudflare'){
+    const j=await cloudflareRun(s.cfChat||'@cf/google/gemma-4-26b-a4b-it',{messages:body});
+    return j.result?.choices?.[0]?.message?.content||j.result?.response||'';
+  }
   if(p==='gemini'){
     if(!s.geminiKey)throw new Error('Gemini API key missing in Settings.');
     const contents=body.filter(m=>m.role!=='system').map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
@@ -383,7 +428,14 @@ window.chatText=chatText;
 
 async function generateImage(opts){
   const s=S.settings, p=s.provider, fp=fullPrompt(opts.prompt,opts.style,opts.w,opts.h);
-  if(p==='demo'||p==='opencode')return {dataUrl:await demoArt(fp,opts.style,opts.w,opts.h,opts.index||0),provider:p==='opencode'?'OpenCode Bridge':'Demo',model:'procedural'};
+  if(p==='demo')return {dataUrl:await demoArt(fp,opts.style,opts.w,opts.h,opts.index||0),provider:'Offline Demo',model:'procedural'};
+  if(p==='pollinations'||p==='arena'||p==='opencode')return await pollinationsImage(fp,opts.w,opts.h,opts.index||0);
+  if(p==='cloudflare'){
+    const j=await cloudflareRun(s.cfImage||'@cf/black-forest-labs/flux-1-schnell',{prompt:fp,steps:4});
+    const b=j.result?.image;
+    if(!b)throw new Error(j.errors?.[0]?.message||'Cloudflare returned no image.');
+    return {dataUrl:b64ToDataUrl(b,'image/jpeg'),provider:'Cloudflare AI',model:s.cfImage};
+  }
   if(p==='gemini'){
     if(!s.geminiKey)throw new Error('Gemini API key missing in Settings.');
     const parts=[{text:fp},...imagesToGeminiParts(opts.images||[])];
@@ -415,8 +467,7 @@ window.generateImage=generateImage;
 
 async function generateVideo(opts){
   const s=S.settings,p=s.provider,fp=fullPrompt(opts.prompt,opts.style,opts.w,opts.h);
-  if(p==='demo'||p==='opencode')return {dataUrl:await demoVideo(fp,opts.style,opts.w,opts.h,setProgress),provider:p,model:'procedural-video'};
-  if(p!=='gemini')throw new Error('Video generation currently requires Google Gemini (Veo) or Demo mode.');
+  if(p!=='gemini')return {dataUrl:await demoVideo(fp,opts.style,opts.w,opts.h,setProgress),provider:'Offline Demo Video',model:'procedural-video'};
   if(!s.geminiKey)throw new Error('Gemini API key missing in Settings.');
   const key=s.geminiKey,model=s.geminiVideo;
   const inst={prompt:fp,aspectRatio:opts.w>opts.h?'16:9':opts.h>opts.w?'9:16':'1:1',durationSeconds:4};

@@ -350,14 +350,17 @@ function renderProviderFields(){
   const f=(key,label,type='text',ph='',hint='')=>`<div class="field"><label class="label">${label}</label>
     <input type="${type}" data-set="${key}" value="${esc(s[key]||'')}" placeholder="${esc(ph)}">${hint?`<div class="tiny muted mt" style="margin-top:3px">${hint}</div>`:''}</div>`;
   let html='';
-  if(p==='demo')html='<div class="hint-box">Demo mode creates procedural artwork and demo video completely offline. Add a provider key above to unlock real AI generation, chat, and LLM agent planning.</div>';
+  if(p==='pollinations')html='<div class="hint-box"><b>Free, no key, no credit card.</b> Generates real AI images via Pollinations Free Classic (Sana, up to 768×768, 1 image every 45 seconds per network). The AI Agent uses its offline local planner; Jarvis voice and all tools work. For free live chat / LLM Agent planning, create a free Arena.ai key and switch provider to Arena.ai above.</div>';
+  if(p==='arena')html=f('arenaKey','Arena.ai API Key','password','','Free key at platform.arena.ai — use <b>arena-auto</b> with promotional router credits (no card needed). Images use Pollinations Free automatically.')+f('arenaChat','Arena Chat Model','text',s.arenaChat);
+  if(p==='cloudflare')html='<div class="hint-box"><b>Free tier: 10,000 Neurons/day</b> (~170 FLUX images/day), no credit card. Create a free account at dash.cloudflare.com → Workers AI → Use REST API to copy Account ID and API Token.</div>'+f('cfAccount','Cloudflare Account ID','text')+f('cfToken','Workers AI API Token','password')+f('cfImage','Image Model','text',s.cfImage)+f('cfChat','Chat Model','text',s.cfChat);
+  if(p==='demo')html='<div class="hint-box">Demo mode creates procedural artwork and demo video completely offline. Choose <b>Pollinations Free</b> for real AI images with no key or credit.</div>';
   if(p==='gemini')html=f('geminiKey','API Key','password','AIza…','Get a key at aistudio.google.com')+f('geminiImage','Image Model','text',s.geminiImage)+
     f('geminiVideo','Video Model (Veo)','text',s.geminiVideo)+f('geminiChat','Chat Model','text',s.geminiChat);
   if(p==='openai')html=f('openaiKey','API Key','password','sk-…')+f('openaiImage','Image Model','text',s.openaiImage)+f('openaiChat','Chat Model','text',s.openaiChat);
   if(p==='openrouter')html=f('openrouterKey','API Key','password','sk-or-…')+f('openrouterImage','Image Model (optional)','text','','Leave blank if your OpenRouter account has no image model')+f('openrouterChat','Chat Model','text',s.openrouterChat);
   if(p==='custom')html=f('customBase','Base URL','text','http://127.0.0.1:1234/v1')+f('customKey','API Key (optional)','password')+
     f('customImage','Image Model','text','', 'Leave blank to use Demo art')+f('customChat','Chat Model','text','');
-  if(p==='opencode')html=f('bridgeUrl','Local Bridge URL','text',s.bridgeUrl,'Run <code>python3 bridge.py</code> in this folder — lets the app use OpenCode free models for chat/prompts')+f('bridgeModel','OpenCode Model','text',s.bridgeModel);
+  if(p==='opencode')html='<div class="hint-box">Text-only bridge: run <code>bash bridge.sh</code> in Termux inside the project folder, then set Base URL to <code>http://127.0.0.1:8787</code>. Images use Pollinations Free automatically.</div>'+f('bridgeUrl','Local Bridge URL','text',s.bridgeUrl)+f('bridgeModel','OpenCode Model','text',s.bridgeModel);
   $('#provider-fields').innerHTML=html;
   $$('[data-set]',$('#provider-fields')).forEach(inp=>inp.oninput=()=>{S.settings[inp.dataset.set]=inp.value;saveSettings();updateStatus();});
 }
@@ -377,7 +380,12 @@ function bootAgent(){
   $('#btn-test-conn').onclick=async()=>{
     $('#conn-result').textContent='Testing…';
     try{
-      if(S.settings.provider==='demo'){$('#conn-result').textContent='Demo mode is always ready (offline).';return;}
+      if(S.settings.provider==='demo'){$('#conn-result').textContent='Offline Demo is always ready (no internet needed).';return;}
+      if(S.settings.provider==='pollinations'){
+        $('#conn-result').textContent='Testing Pollinations Free (real image)…';
+        const r=await generateImage({prompt:'a tiny red cube on white background',style:'None',w:256,h:256});
+        $('#conn-result').textContent='Connected ✓ Real AI image received from '+r.provider+'.';return;
+      }
       const r=await chatText([{role:'user',content:'Reply with the single word: OK'}]);
       $('#conn-result').textContent='Connected ✓ '+(r||'').slice(0,60);
     }catch(e){$('#conn-result').textContent='Failed: '+e.message;}
