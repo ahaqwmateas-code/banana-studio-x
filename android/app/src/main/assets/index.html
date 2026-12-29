@@ -9,21 +9,23 @@
 <link rel="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{
-  --bg:#f4f7fc; --bg2:#ffffff; --panel:#ffffff; --panel2:#f8fafc; --line:#e2e8f0;
-  --text:#0f172a; --muted:#64748b; --accent:#3b82f6; --accent2:#8b5cf6; --accent-soft:rgba(59,130,246,.12);
-  --good:#10b981; --warn:#f59e0b; --bad:#ef4444; --shadow:0 8px 30px rgba(15,23,42,.08);
-  --radius:16px; --safe-b:env(safe-area-inset-bottom,0px);
+  --bg:#f5f3fb; --bg2:#ffffff; --panel:#ffffff; --panel2:#f7f5fd; --line:#e4dff0;
+  --text:#17122b; --muted:#6b6485; --accent:#6d4aff; --accent2:#06b6d4; --accent-soft:rgba(109,74,255,.12);
+  --good:#059669; --warn:#d97706; --bad:#e11d48; --shadow:0 10px 32px rgba(76,52,150,.09);
+  --radius:18px; --safe-b:env(safe-area-inset-bottom,0px);
 }
 html.dark{
-  --bg:#070b14; --bg2:#0b1220; --panel:#101827; --panel2:#0d1524; --line:#1e2b40;
-  --text:#e8eef9; --muted:#8da2bf; --accent:#4f8dff; --accent2:#a77bff; --accent-soft:rgba(79,141,255,.14);
-  --good:#34d399; --warn:#fbbf24; --bad:#f87171; --shadow:0 12px 36px rgba(0,0,0,.4);
+  --bg:#070711; --bg2:#0d0d1c; --panel:#121226; --panel2:#0e0e1e; --line:#232342;
+  --text:#f0eeff; --muted:#9b97be; --accent:#8b6cff; --accent2:#22d3ee; --accent-soft:rgba(139,108,255,.16);
+  --good:#34d399; --warn:#fbbf24; --bad:#fb7185; --shadow:0 14px 40px rgba(0,0,0,.45);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);
   font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;font-size:14px;line-height:1.45}
-body{background-image:radial-gradient(900px 500px at 10% -10%,var(--accent-soft),transparent 60%),
-  radial-gradient(700px 400px at 95% 5%,rgba(139,92,246,.09),transparent 60%);background-attachment:fixed}
+body{background-image:
+  radial-gradient(760px 460px at 6% -8%,rgba(139,108,255,.22),transparent 62%),
+  radial-gradient(680px 420px at 96% 2%,rgba(34,211,238,.14),transparent 60%),
+  radial-gradient(600px 400px at 50% 110%,rgba(244,114,182,.08),transparent 65%);background-attachment:fixed}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:none;background:none}
 a{color:var(--accent);text-decoration:none}
@@ -33,21 +35,23 @@ a{color:var(--accent);text-decoration:none}
 @media(min-width:900px){.app{padding:0 22px 32px}}
 
 /* Header */
-header{position:sticky;top:0;z-index:60;background:var(--bg);background:color-mix(in srgb,var(--bg) 86%,transparent);
-  backdrop-filter:blur(16px);border-bottom:1px solid var(--line);margin:0 -14px;padding:10px 14px}
-@media(min-width:900px){header{margin:0 -22px;padding:10px 22px}}
+header{position:sticky;top:0;z-index:60;background:var(--bg);background:color-mix(in srgb,var(--bg) 82%,transparent);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-bottom:1px solid var(--line);margin:0 -14px;padding:11px 14px}
+@media(min-width:900px){header{margin:0 -22px;padding:11px 22px}}
 .hrow{display:flex;align-items:center;gap:12px;max-width:1360px;margin:0 auto}
 .brand{display:flex;align-items:center;gap:10px;flex-shrink:0}
-.logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,var(--accent),var(--accent2));
-  display:grid;place-items:center;color:#fff;font-weight:800;font-size:17px;box-shadow:0 6px 18px var(--accent-soft)}
-.brand h1{font-size:15px;margin:0;font-weight:750;letter-spacing:-.2px;white-space:nowrap}
+.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#d946ef 55%,var(--accent2));
+  display:grid;place-items:center;color:#fff;font-weight:900;font-size:16px;letter-spacing:-.5px;
+  box-shadow:0 6px 22px var(--accent-soft),inset 0 1px 0 rgba(255,255,255,.35)}
+.brand h1{font-size:15px;margin:0;font-weight:800;letter-spacing:-.35px;white-space:nowrap;
+  background:linear-gradient(95deg,var(--text),var(--accent));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
 .brand .sub{font-size:10.5px;color:var(--muted);white-space:nowrap}
 nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1;margin-left:10px}
 nav::-webkit-scrollbar{display:none}
 .nav-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;font-size:12.5px;
   font-weight:600;color:var(--muted);white-space:nowrap;border:1px solid transparent;transition:.16s}
 .nav-btn:hover{background:var(--panel);color:var(--text)}
-.nav-btn.active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent);border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
+.nav-btn.active{background:linear-gradient(135deg,var(--accent-soft),rgba(34,211,238,.10));color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 .nav-btn svg{width:15px;height:15px}
 .hright{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:6px 9px;border-radius:99px;
@@ -91,9 +95,10 @@ nav::-webkit-scrollbar{display:none}
 .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:920px){.g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.g2,.g3{grid-template-columns:1fr}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.card:before{content:"";position:absolute;top:0;left:16px;right:16px;height:1px;background:linear-gradient(90deg,transparent,var(--accent),var(--accent2),transparent);opacity:.45}
 .card.pad-sm{padding:12px}
-.card h2,.card h3{margin:0 0 12px;font-size:14px;font-weight:750;display:flex;align-items:center;gap:8px}
+.card h2,.card h3{margin:0 0 12px;font-size:14px;font-weight:800;letter-spacing:-.15px;display:flex;align-items:center;gap:8px}
 .card h2 svg,.card h3 svg{width:16px;height:16px;color:var(--accent)}
 .muted{color:var(--muted)}
 .tiny{font-size:11px}
@@ -115,9 +120,9 @@ input[type=range]{width:100%;accent-color:var(--accent);height:20px}
 .btn:active{transform:none}
 .btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
 .btn svg{width:15px;height:15px}
-.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border-color:transparent;
-  box-shadow:0 8px 22px var(--accent-soft)}
-.btn.primary:hover{filter:brightness(1.08)}
+.btn.primary{background:linear-gradient(120deg,var(--accent),#d946ef 55%,var(--accent2));color:#fff;border-color:transparent;
+  box-shadow:0 8px 24px var(--accent-soft),inset 0 1px 0 rgba(255,255,255,.28)}
+.btn.primary:hover{filter:brightness(1.1);box-shadow:0 10px 30px var(--accent-soft)}
 .btn.good{background:var(--good);color:#04231a;border-color:transparent}
 .btn.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
 .btn.sm{padding:6px 10px;font-size:11.5px;border-radius:8px}
@@ -188,9 +193,10 @@ input[type=range]{width:100%;accent-color:var(--accent);height:20px}
 .orb-box{position:relative;width:220px;height:220px;display:grid;place-items:center;cursor:pointer;touch-action:manipulation}
 .orb-box canvas{width:100%;height:100%;border-radius:50%}
 .orb-core{position:absolute;width:104px;height:104px;border-radius:50%;display:grid;place-items:center;
-  background:radial-gradient(circle at 35% 30%,#8bc4ff,#2b6cff 55%,#0a245c);box-shadow:0 0 42px rgba(59,130,246,.65),inset 0 0 24px rgba(255,255,255,.35);
-  color:#fff;font-weight:800;font-size:12px;letter-spacing:1px;transition:.2s}
-.orb-box.listening .orb-core{transform:scale(1.08);box-shadow:0 0 60px rgba(79,141,255,.9)}
+  background:radial-gradient(circle at 35% 30%,#c7b4ff,#7c5cff 55%,#23125e);box-shadow:0 0 46px rgba(139,108,255,.65),inset 0 0 24px rgba(255,255,255,.35);
+  color:#fff;font-weight:800;font-size:11px;letter-spacing:1px;transition:.2s}
+.orb-box.listening .orb-core{transform:scale(1.08);box-shadow:0 0 64px rgba(34,211,238,.95);background:radial-gradient(circle at 35% 30%,#a5f3fc,#0891b2 60%,#0e3a5c)}
+.orb-box.speaking .orb-core{transform:scale(1.05);box-shadow:0 0 60px rgba(217,70,239,.85);background:radial-gradient(circle at 35% 30%,#f5d0fe,#c026d3 60%,#4a0e4e)}
 .chat-log{height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:12px;
   background:var(--panel2);border:1px solid var(--line)}
 .msg{max-width:86%;padding:8px 11px;border-radius:12px;font-size:12.5px;white-space:pre-wrap;word-break:break-word}
@@ -209,6 +215,11 @@ input[type=range]{width:100%;accent-color:var(--accent);height:20px}
 .step.done .num{background:var(--good);color:#04231a}
 .step.fail{border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
 .step.fail .num{background:var(--bad);color:#fff}
+.agent-thumbs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.agent-thumb{position:relative;flex:0 0 112px;height:112px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--panel2);padding:0}
+.agent-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.agent-thumb span{position:absolute;left:0;right:0;bottom:0;font-size:9px;font-weight:700;color:#fff;
+  background:linear-gradient(transparent,rgba(0,0,0,.8));padding:12px 6px 4px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .list-item{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);font-size:12.5px}
 .list-item.done span.t{text-decoration:line-through;color:var(--muted)}
 
@@ -345,7 +356,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:20px}
         <button class="btn sm" id="btn-use-2">Use as Slot 2</button>
         <button class="btn sm" id="btn-run-agent-on"><span data-ico="bot"></span> Agent: Improve This</button>
       </div>
-      <div class="hint-box mt">Real generation works with your own key in <b>Settings</b> (Gemini, OpenAI, OpenRouter, or custom endpoint). No key? <b>Demo mode</b> creates procedural art offline so everything stays usable.</div>
+      <div class="hint-box mt" id="studio-hint"><b>Free real AI is ON — no key, no credit.</b> Creates real 1024px SDXL / Pollinations images and automatically falls back to offline art if a free service is busy. Jarvis uses your mic and speaks replies. Add a key in Settings only for premium models (Arena.ai, Gemini, OpenAI, Cloudflare).</div>
     </div>
   </div>
 </section>
@@ -450,6 +461,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:20px}
       <label class="label">Execution Plan &amp; Live Log</label>
       <div class="plan" id="agent-plan"><div class="empty" style="padding:14px">Describe a goal above or pick a mission — the agent breaks it into real steps and executes them.</div></div>
       <div class="tiny muted mt" id="agent-result"></div>
+      <div id="agent-preview" style="display:none;margin-top:12px"></div>
     </div>
     <div class="grid" style="gap:14px">
       <div class="card">
@@ -548,8 +560,9 @@ input[type=range]{width:100%;accent-color:var(--accent);height:20px}
       <h2><span data-ico="settings"></span> AI Providers &amp; Keys</h2>
       <div class="field"><label class="label">Active Provider</label>
         <select id="set-provider">
-          <option value="pollinations">Pollinations Free — real AI images, NO key/credit</option>
-          <option value="arena">Arena.ai — free chat/Agent + real images</option>
+          <option value="pollinations">Free AI (No Key/Credit) — OVH SDXL + Pollinations + Jarvis</option>
+          <option value="ovh">OVHcloud Free — SDXL images + Qwen chat</option>
+          <option value="arena">Arena.ai — free chat/Agent + free images</option>
           <option value="cloudflare">Cloudflare AI — 10,000 free neurons/day</option>
           <option value="demo">Offline Demo (procedural art, no internet)</option>
           <option value="gemini">Google Gemini (Imagen / Flash Image / Veo)</option>

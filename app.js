@@ -105,11 +105,12 @@ const S={
   result:null, triple:[], gen:{running:false,cancel:false,abort:null},
   history:load('history',[]), gallery:load('gallery',[]), notes:load('notes',[]),
   reminders:load('reminders',[]), agents:load('agents',DEFAULT_AGENTS),
-  chat:load('jarvis_chat',[]), jarvisMode:'Balanced',
+  chat:load('jarvis_chat',[]), jarvisMode:'Balanced', agentOutputs:[], ovhQuotaOut:false,
   enhance:{before:null,after:null,params:{bright:0,contrast:0,sat:0,warm:0,sharp:0,vig:0,scale:100},undo:[],redo:[],split:50}
 };
 const DEF_SETTINGS={
   provider:'pollinations', dark:true, autoTheme:false, eye:false, tts:true,
+  ovhKey:'', ovhImage:'stable-diffusion-xl-base-v10', ovhChat:'Qwen3.8-27B',
   geminiKey:'', geminiImage:'gemini-2.5-flash-image', geminiVideo:'veo-3.0-generate-001', geminiChat:'gemini-2.5-flash',
   openaiKey:'', openaiImage:'gpt-image-1', openaiChat:'gpt-4o-mini',
   openrouterKey:'', openrouterImage:'', openrouterChat:'openai/gpt-4o-mini',
@@ -186,16 +187,16 @@ function applyTheme(){
 }
 window.applyTheme=applyTheme;
 function updateStatus(){
-  const p=S.settings.provider, map={demo:'Offline Demo',pollinations:'Pollinations Free',arena:'Arena.ai',cloudflare:'Cloudflare AI',gemini:'Gemini',openai:'OpenAI',openrouter:'OpenRouter',custom:'Custom API',opencode:'OpenCode Bridge'};
+  const p=S.settings.provider, map={demo:'Offline Demo',pollinations:'Free AI (No Key)',ovh:'OVHcloud Free',arena:'Arena.ai',cloudflare:'Cloudflare AI',gemini:'Gemini',openai:'OpenAI',openrouter:'OpenRouter',custom:'Custom API',opencode:'OpenCode Bridge'};
   $('#status-text').textContent=map[p]||p;
   const dot=$('#status-dot');
-  const ready = p==='demo' || p==='opencode' || p==='pollinations' ||
+  const ready = p==='demo' || p==='opencode' || p==='pollinations' || p==='ovh' ||
     (p==='arena'&&S.settings.arenaKey) || (p==='cloudflare'&&S.settings.cfAccount&&S.settings.cfToken) ||
     (p==='gemini'&&S.settings.geminiKey) || (p==='openai'&&S.settings.openaiKey) ||
     (p==='openrouter'&&S.settings.openrouterKey) || (p==='custom'&&S.settings.customBase);
   dot.className='dot'+(ready?'':' warn');
   $('#result-provider').textContent=map[p]||p;
-  $('#agent-mode-pill').textContent=(S.settings.provider==='demo'||S.settings.provider==='pollinations')?'Local Planner':'LLM Tool-Use Ready';
+  $('#agent-mode-pill').textContent=p==='demo'?'Local Planner':'AI Planner + Local Fallback';
 }
 window.updateStatus=updateStatus;
 
@@ -345,10 +346,10 @@ async function reqJSON(url,opts={}){
   } finally {clearTimeout(timer); if(S.gen.abort===ctl)S.gen.abort=null;}
 }
 function fullPrompt(prompt,style,w,h){
-  let p=(prompt||'').trim();
-  if(style&&style!=='None')p+=(p?', ':'')+style+' style';
-  if(w&&h)p+=` | composition ${w}×${h}`;
-  return p;
+  let p=(prompt||'').trim().replace(/\s+/g,' ');
+  if(style&&style!=='None')p+=(p?', ':'')+style+', highly detailed, sharp focus, professional lighting, rich color grading';
+  else p+=(p?', ':'')+'highly detailed, sharp focus, cinematic composition';
+  return p.slice(0,1200);
 }
 function imagesToGeminiParts(slots){
   return slots.filter(Boolean).map(s=>{const q=dataUrlParts(s.dataUrl);return q?{inline_data:{mime_type:q.mime,data:q.data}}:null;}).filter(Boolean);
@@ -366,16 +367,32 @@ async function reqBlob(url,opts={}){
     return await new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=rej;f.readAsDataURL(blob);});
   } finally {clearTimeout(timer);if(S.gen.abort===ctl)S.gen.abort=null;}
 }
+const OVH_BASE='https://oai.endpoints.kepler.ai.cloud.ovh.net/v1';
+async function ovhRequest(path,body){
+  const s=S.settings, h={'Content-Type':'application/json'};
+  if((s.ovhKey||'').trim())h.Authorization='Bearer '+s.ovhKey.trim();
+  return await reqJSON(OVH_BASE+path,{method:'POST',headers:h,body:JSON.stringify(body),timeout:45000});
+}
+async function ovhImage(fp,w,h,idx=0){
+  const s=S.settings;
+  const j=await ovhRequest('/images/generations',{model:s.ovhImage||'stable-diffusion-xl-base-v10',prompt:fp,n:1});
+  const d=j.data?.[0];
+  const u=d?.b64_json?b64ToDataUrl(d.b64_json,'image/png'):d?.url;
+  if(!u)throw new Error(j.message||j.error?.message||'OVHcloud returned no image');
+  return {dataUrl:u,provider:'OVHcloud Free SDXL',model:s.ovhImage||'stable-diffusion-xl-base-v10'};
+}
 async function pollinationsImage(fp,w,h,idx=0){
   const W=Math.min(768,Math.max(256,Math.round(w||768))),H=Math.min(768,Math.max(256,Math.round(h||768)));
-  const seed=(hashStr(fp)+idx*7919)>>>0;
-  const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(fp.slice(0,900))}?width=${W}&height=${H}&seed=${seed}&nologo=true`;
-  try{
-    const dataUrl=await reqBlob(url,{method:'GET'});
-    return {dataUrl,provider:'Pollinations Free',model:'sana'};
-  }catch(e){
-    throw new Error(`Pollinations Free: ${e.message}\n(Free limit: 1 image / 45 sec. Try again shortly, use Cloudflare free tier, or switch to Offline Demo.)`);
+  const seed=(hashStr(fp)+idx*7919+Math.floor(Math.random()*9999999))>>>0;
+  const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(fp.slice(0,900))}?width=${W}&height=${H}&seed=${seed}&enhance=true&nologo=true`;
+  let last;
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const dataUrl=await reqBlob(url,{method:'GET',timeout:90000});
+      return {dataUrl,provider:'Pollinations Free',model:'sana-enhanced'};
+    }catch(e){last=e;if(attempt===0)await sleep(6000);}
   }
+  throw new Error(`Pollinations Free: ${last?.message||'busy'}`);
 }
 async function cloudflareRun(model,body){
   const s=S.settings;
@@ -384,12 +401,26 @@ async function cloudflareRun(model,body){
     {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+s.cfToken.trim()},body:JSON.stringify(body)});
 }
 
+function contentOf(msg){
+  if(!msg)return '';
+  if(typeof msg.content==='string')return msg.content;
+  if(Array.isArray(msg.content))return msg.content.map(x=>x.text||'').join('');
+  return '';
+}
+async function freeChatText(body){
+  const j=await ovhRequest('/chat/completions',{model:S.settings.ovhChat||'Qwen3.8-27B',messages:body,max_tokens:1200,temperature:.6});
+  const m=j.choices?.[0]?.message;
+  return contentOf(m)||'';
+}
 async function chatText(messages,opts={}){
   const s=S.settings, p=s.provider;
   const sys=opts.system||'You are a helpful, concise AI creative assistant.';
   const body=[{role:'system',content:sys},...messages];
-  if(p==='demo')throw new Error('Demo mode is offline. Choose Arena.ai (free key) for live chat, or use the local Agent planner.');
-  if(p==='pollinations')throw new Error('Pollinations Free provides images only. Add a free Arena.ai key in Settings for live chat and LLM Agent planning (local Agent works offline).');
+  if(p==='demo')throw new Error('Demo mode is offline. Choose Free AI (No Key) for live chat, or use the local Agent planner.');
+  if(p==='pollinations'||p==='ovh'||p==='opencode'){
+    try{return await freeChatText(body);}
+    catch(e){throw new Error('Free AI chat temporarily unavailable ('+(e?.message||'rate limit')+'). Local Agent planner still works.');}
+  }
   if(p==='arena'){
     if(!s.arenaKey)throw new Error('Arena.ai API key missing. Create a free key at platform.arena.ai (router credits need no card).');
     const j=await reqJSON('https://api.arena.ai/v1/chat/completions',
@@ -422,46 +453,72 @@ async function chatText(messages,opts={}){
   const h={'Content-Type':'application/json'};if(cfg.key)h.Authorization='Bearer '+cfg.key;
   if(p==='openrouter'){h['HTTP-Referer']=location.origin||'https://banana-studio-x.local';h['X-Title']='Banana Studio X';}
   const j=await reqJSON(cfg.base+'/chat/completions',{method:'POST',headers:h,body:JSON.stringify({model:cfg.model,messages:body,temperature:.7})});
-  return j.choices?.[0]?.message?.content||'';
+  return contentOf(j.choices?.[0]?.message)||'';
 }
 window.chatText=chatText;
 
+async function freeImageChain(fp,opts){
+  const tries=[];
+  const chain=S.ovhQuotaOut?['pollinations','demo']:['ovh','pollinations','demo'];
+  for(const k of chain){
+    if(S.gen.cancel)throw new Error('Cancelled');
+    try{
+      opts.onProgress?.(k==='demo'?75:20,'Creating with '+k+'…');
+      if(k==='ovh')return await ovhImage(fp,opts.w,opts.h,opts.index||0);
+      if(k==='pollinations')return await pollinationsImage(fp,opts.w,opts.h,opts.index||0);
+      const dataUrl=await demoArt(fp,opts.style,opts.w,opts.h,opts.index||0);
+      return {dataUrl,provider:'Offline Fallback',model:'procedural'};
+    }catch(e){
+      const m=String(e?.message||e);
+      if(k==='ovh'&&/429|rate limit|quota|year/i.test(m))S.ovhQuotaOut=true;
+      tries.push(k+': '+m.slice(0,120));
+    }
+  }
+  throw new Error('All free image backends busy: '+tries.join(' | '));
+}
 async function generateImage(opts){
   const s=S.settings, p=s.provider, fp=fullPrompt(opts.prompt,opts.style,opts.w,opts.h);
   if(p==='demo')return {dataUrl:await demoArt(fp,opts.style,opts.w,opts.h,opts.index||0),provider:'Offline Demo',model:'procedural'};
-  if(p==='pollinations'||p==='arena'||p==='opencode')return await pollinationsImage(fp,opts.w,opts.h,opts.index||0);
-  if(p==='cloudflare'){
-    const j=await cloudflareRun(s.cfImage||'@cf/black-forest-labs/flux-1-schnell',{prompt:fp,steps:4});
-    const b=j.result?.image;
-    if(!b)throw new Error(j.errors?.[0]?.message||'Cloudflare returned no image.');
-    return {dataUrl:b64ToDataUrl(b,'image/jpeg'),provider:'Cloudflare AI',model:s.cfImage};
+  if(p==='pollinations'||p==='ovh'||p==='arena'||p==='opencode')return await freeImageChain(fp,opts);
+  try{
+    if(p==='cloudflare'){
+      const j=await cloudflareRun(s.cfImage||'@cf/black-forest-labs/flux-1-schnell',{prompt:fp,steps:4});
+      const b=j.result?.image;
+      if(!b)throw new Error(j.errors?.[0]?.message||'Cloudflare returned no image.');
+      return {dataUrl:b64ToDataUrl(b,'image/jpeg'),provider:'Cloudflare AI',model:s.cfImage};
+    }
+    if(p==='gemini'){
+      if(!s.geminiKey)throw new Error('Gemini API key missing in Settings.');
+      const parts=[{text:fp},...imagesToGeminiParts(opts.images||[])];
+      const j=await reqJSON(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.geminiImage)}:generateContent?key=${encodeURIComponent(s.geminiKey)}`,
+        {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts}],generationConfig:{responseModalities:['IMAGE','TEXT']}})});
+      const partsOut=j.candidates?.[0]?.content?.parts||[];
+      const img=partsOut.find(x=>x.inlineData||x.inline_data);
+      if(!img)throw new Error(j.candidates?.[0]?.finishReason==='SAFETY'?'Blocked by safety filters. Try a different prompt.':'No image returned. Check the model name in Settings.');
+      const q=img.inlineData||img.inline_data;
+      return {dataUrl:b64ToDataUrl(q.data,q.mimeType||q.mime_type||'image/png'),provider:'Gemini',model:s.geminiImage};
+    }
+    if(p==='openai'||p==='custom'||p==='openrouter'){
+      const cfg=p==='openai'?{base:'https://api.openai.com/v1',key:s.openaiKey,model:s.openaiImage}
+        :p==='openrouter'?{base:'https://openrouter.ai/api/v1',key:s.openrouterKey,model:s.openrouterImage}
+        :{base:(s.customBase||'').replace(/\/$/,'')+'/v1',key:s.customKey,model:s.customImage};
+      if(!cfg.model)throw new Error(`Set an image model for ${p} in Settings.`);
+      const h={'Content-Type':'application/json'};if(cfg.key)h.Authorization='Bearer '+cfg.key;
+      if(p==='openrouter'){h['HTTP-Referer']=location.origin||'https://banana-studio-x.local';h['X-Title']='Banana Studio X';}
+      const payload={model:cfg.model,prompt:fp,size:sizeOpenAI(opts.w,opts.h),n:1,response_format:'b64_json'};
+      if((opts.images||[]).length&&p!=='openrouter')payload.image=opts.images[0].dataUrl;
+      const j=await reqJSON(cfg.base+'/images/generations',{method:'POST',headers:h,body:JSON.stringify(payload)});
+      const d=j.data?.[0];
+      if(!d)throw new Error('No image returned by provider.');
+      return {dataUrl:d.b64_json?b64ToDataUrl(d.b64_json,'image/png'):d.url,provider:p,model:cfg.model};
+    }
+    throw new Error('Unknown provider');
+  }catch(e){
+    if(S.gen.cancel)throw e;
+    console.warn('Paid provider failed, falling back to free:',e);
+    const r=await freeImageChain(fp,opts);
+    return {...r,note:'Your '+p+' provider failed ('+String(e?.message||e).slice(0,100)+') — used '+r.provider+' instead.'};
   }
-  if(p==='gemini'){
-    if(!s.geminiKey)throw new Error('Gemini API key missing in Settings.');
-    const parts=[{text:fp},...imagesToGeminiParts(opts.images||[])];
-    const j=await reqJSON(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.geminiImage)}:generateContent?key=${encodeURIComponent(s.geminiKey)}`,
-      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts}],generationConfig:{responseModalities:['IMAGE','TEXT']}})});
-    const partsOut=j.candidates?.[0]?.content?.parts||[];
-    const img=partsOut.find(x=>x.inlineData||x.inline_data);
-    if(!img)throw new Error(j.candidates?.[0]?.finishReason==='SAFETY'?'Blocked by safety filters. Try a different prompt.':'No image returned. Check the model name in Settings.');
-    const q=img.inlineData||img.inline_data;
-    return {dataUrl:b64ToDataUrl(q.data,q.mimeType||q.mime_type||'image/png'),provider:'Gemini',model:s.geminiImage};
-  }
-  if(p==='openai'||p==='custom'||p==='openrouter'){
-    const cfg=p==='openai'?{base:'https://api.openai.com/v1',key:s.openaiKey,model:s.openaiImage}
-      :p==='openrouter'?{base:'https://openrouter.ai/api/v1',key:s.openrouterKey,model:s.openrouterImage}
-      :{base:(s.customBase||'').replace(/\/$/,'')+'/v1',key:s.customKey,model:s.customImage};
-    if(!cfg.model)throw new Error(`Set an image model for ${p} in Settings (or switch to Demo mode).`);
-    const h={'Content-Type':'application/json'};if(cfg.key)h.Authorization='Bearer '+cfg.key;
-    if(p==='openrouter'){h['HTTP-Referer']=location.origin||'https://banana-studio-x.local';h['X-Title']='Banana Studio X';}
-    const payload={model:cfg.model,prompt:fp,size:sizeOpenAI(opts.w,opts.h),n:1,response_format:'b64_json'};
-    if((opts.images||[]).length&&p!=='openrouter')payload.image=opts.images[0].dataUrl;
-    const j=await reqJSON(cfg.base+'/images/generations',{method:'POST',headers:h,body:JSON.stringify(payload)});
-    const d=j.data?.[0];
-    if(!d)throw new Error('No image returned by provider.');
-    return {dataUrl:d.b64_json?b64ToDataUrl(d.b64_json,'image/png'):d.url,provider:p,model:cfg.model};
-  }
-  throw new Error('Unknown provider');
 }
 window.generateImage=generateImage;
 
@@ -584,9 +641,10 @@ async function runGeneration(){
   S.gen.running=true;S.gen.cancel=false;$('#btn-generate').disabled=true;$('#btn-stop').disabled=false;
   const w=+$('#custom-w').value||1024,h=+$('#custom-h').value||1024;
   const [W,H]=dimsFor(selectedRatio,w,h);
-  const opts={prompt:prompt||`Blend these reference images with ${selectedStyle} artistry`,style:selectedStyle,w:W,h:H,images:S.slots.filter(Boolean)};
+  const opts={prompt:prompt||`Blend these reference images with ${selectedStyle} artistry`,style:selectedStyle,w:W,h:H,images:S.slots.filter(Boolean),onProgress:(p,t)=>setProgress(p,t)};
   try{
     setProgress(3,S.mode==='video'?'Starting video…':'Preparing…');
+    let lastNote='';
     if(S.mode==='video'){
       const r=await generateVideo(opts);
       S.result={...r,type:'video',prompt:opts.prompt};S.triple=[];
@@ -599,18 +657,20 @@ async function runGeneration(){
         const r=await generateImage({...opts,index:i});
         out.push(r.dataUrl);
         S.result={...r,type:'image',prompt:opts.prompt};S.triple=[...out];renderStage();
+        if(r.note)lastNote=r.note;
       }
       setProgress(100,'Done');
     } else {
       const r=await generateImage({...opts,index:0});
       S.result={...r,type:'image',prompt:opts.prompt};S.triple=[];
+      lastNote=r.note||'';
       setProgress(100,'Done');
     }
     renderStage();
     addHistory({type:S.mode==='video'?'video':'image',prompt:opts.prompt,provider:S.result.provider,model:S.result.model,style:selectedStyle,ratio:selectedRatio,mediaId:uid(),dataUrl:S.result.type==='image'?S.result.dataUrl:null});
     // store media for history thumbnail
     const last=S.history[0];await DB.put(last.mediaId,{dataUrl:S.result.type==='image'?S.result.dataUrl:null,type:S.result.type});
-    toast('Creation ready','good');
+    toast(lastNote||('Creation ready · '+S.result.provider),'good');
   }catch(e){
     if(e.message!=='Cancelled'&&e.name!=='AbortError')toast(e.message||'Generation failed','bad');
     else toast('Stopped');

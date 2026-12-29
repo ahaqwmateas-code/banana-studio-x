@@ -99,12 +99,14 @@ const TOOLS={
     const prompt=args.prompt||$('#prompt').value||'cinematic artwork';
     const style=args.style||selectedStyle, ratio=args.ratio||selectedRatio;
     const [w,h]=dimsFor(ratio,+$('#custom-w').value,+$('#custom-h').value);
-    const r=await generateImage({prompt,style,w,h,images:S.slots.filter(Boolean),index:args.index||0});
+    const r=await generateImage({prompt,style,w,h,images:S.slots.filter(Boolean),index:args.index||0,onProgress:(p,t)=>setProgress(p,t)});
     S.result={...r,type:'image',prompt};S.triple=[];renderStage();
     $('#prompt').value=prompt;$('#prompt-count').textContent=prompt.length+' chars';
     addHistory({type:'image',prompt,provider:r.provider,model:r.model,style,ratio,mediaId:uid(),dataUrl:r.dataUrl});
     await DB.put(S.history[0].mediaId,{dataUrl:r.dataUrl,type:'image'});
-    return r.dataUrl;
+    S.agentOutputs.push({dataUrl:r.dataUrl,provider:r.provider,prompt});
+    renderAgentPreview();
+    return 'Created image via '+r.provider;
   },
   async enhance_image(args){
     let src=args.dataUrl||S.result?.dataUrl;
@@ -147,6 +149,15 @@ function stepEl(text,idx){
   const d=document.createElement('div');d.className='step';
   d.innerHTML=`<span class="num">${idx+1}</span><span>${esc(text)}</span>`;
   $('#agent-plan').appendChild(d);return d;
+}
+function renderAgentPreview(){
+  const box=$('#agent-preview');if(!box)return;
+  if(!S.agentOutputs?.length){box.innerHTML='';box.style.display='none';return;}
+  box.style.display='block';
+  box.innerHTML='<div class="tiny muted" style="margin-bottom:6px;font-weight:700">Agent Creations · tap to open in Studio</div><div class="agent-thumbs">'+
+    S.agentOutputs.map((o,i)=>`<button class="agent-thumb" data-ap="${i}" title="${esc(o.provider)}"><img src="${o.dataUrl}" alt="agent output ${i+1}"><span>${esc(o.provider||'AI')}</span></button>`).join('')+'</div>';
+  $$('[data-ap]',box).forEach(b=>b.onclick=()=>{const o=S.agentOutputs[+b.dataset.ap];if(!o)return;
+    S.result={...o,type:'image',prompt:o.prompt};S.triple=[];renderStage();switchTab('studio');toast('Opened in Studio','good');});
 }
 function parseCount(text){
   const words={'one':1,'two':2,'three':3,'four':4,'five':5,'2':2,'3':3,'4':4,'5':5};
@@ -217,7 +228,8 @@ async function runAgent(){
   if(agentRunning)return;
   const goal=$('#agent-goal').value.trim();if(!goal)return toast('Describe what you need done','bad');
   agentRunning=true;$('#btn-agent-run').disabled=true;$('#btn-agent-stop').disabled=false;
-  S.gen.cancel=false;$('#agent-plan').innerHTML='';
+  S.gen.cancel=false;S.agentOutputs=[];renderAgentPreview();
+  $('#agent-plan').innerHTML='';$('#agent-result').textContent='Planning…';
   addHistory({type:'agent',title:'Agent: '+goal.slice(0,70),prompt:goal,provider:'agent'});
   let steps;
   const engine=$('#agent-engine .active')?.dataset.engine||'auto';
@@ -236,15 +248,21 @@ async function runAgent(){
       try{
         const r=await TOOLS[s.tool](s.args||{});
         el.className='step done';el.querySelector('.num').textContent='✓';
-        results.push(r);await sleep(180);
+        results.push(r);setTimeout(()=>setProgress(null),400);
+        const done=els.filter(x=>x.classList.contains('done')).length;
+        $('#agent-result').innerHTML=`<b>Running…</b> ${done}/${steps.length} steps · ${esc(String(r).slice(0,120))}`;
+        await sleep(180);
       }catch(err){el.className='step fail';el.querySelector('.num').textContent='!';
         el.innerHTML+=` <span class="tiny" style="color:var(--bad)">(${esc(err.message)})</span>`;
         if(s.tool==='generate_image')throw err;}
     }
-    $('#agent-result').innerHTML=`<b>Done:</b> ${steps.length} step(s) completed. ${results.filter(Boolean).length} result(s).`;
+    renderAgentPreview();
+    const outs=S.agentOutputs.length;
+    $('#agent-result').innerHTML=`<b>✓ Mission complete:</b> ${steps.length} step(s) finished`+(outs?` · ${outs} image(s) ready below`:'')+`.`;
     toast('Agent mission complete','good');nativeToast('Agent mission complete');
   }catch(e){
-    $('#agent-result').textContent=e.message==='Stopped by user'?'Stopped.':('Error: '+e.message);
+    renderAgentPreview();
+    $('#agent-result').textContent=(e.message==='Stopped by user'?'Stopped.':('Error: '+e.message))+(S.agentOutputs.length?' · '+S.agentOutputs.length+' image(s) created below':'');
     if(e.message!=='Stopped by user')toast(e.message,'bad');
   }finally{agentRunning=false;S.gen.cancel=false;$('#btn-agent-run').disabled=false;$('#btn-agent-stop').disabled=true;}
 }
@@ -259,16 +277,16 @@ function initOrb(){
     g.clearRect(0,0,440,440);
     g.save();g.translate(220,220);
     const glow=g.createRadialGradient(0,0,20,0,0,210);
-    glow.addColorStop(0,'rgba(79,141,255,.32)');glow.addColorStop(.6,'rgba(37,99,235,.10)');glow.addColorStop(1,'transparent');
+    glow.addColorStop(0,orbListening?'rgba(34,211,238,.42)':'rgba(139,108,255,.36)');glow.addColorStop(.6,'rgba(109,74,255,.12)');glow.addColorStop(1,'transparent');
     g.fillStyle=glow;g.beginPath();g.arc(0,0,210,0,7);g.fill();
     for(const p of orbParticles){
       p.a+=p.v*(orbListening?3.2:1)*(orbModeSpeed());
       const rr=p.r+Math.sin(t/600+p.a*3)*8, x=Math.cos(p.a)*rr, y=Math.sin(p.a)*rr*.72;
-      g.fillStyle=`rgba(${orbListening?'96,190,255':'120,170,255'},${.25+Math.sin(t/400+p.a)*.2+.3})`;
+      g.fillStyle=`rgba(${orbListening?'34,211,238':'167,139,250'},${.25+Math.sin(t/400+p.a)*.2+.3})`;
       g.beginPath();g.arc(x,y,p.s,0,7);g.fill();
     }
     for(let k=0;k<3;k++){
-      g.strokeStyle=`rgba(96,165,250,${.28-k*.07})`;g.lineWidth=1.2;
+      g.strokeStyle=`rgba(${orbListening?'34,211,238':'139,108,255'},${.28-k*.07})`;g.lineWidth=1.2;
       g.beginPath();g.ellipse(0,0,120+k*28,62+k*18,t/5000*(k%2?-1:1)+k,0,7);g.stroke();
     }
     g.restore();orbRaf=requestAnimationFrame(draw);
@@ -287,8 +305,13 @@ function showJarvisModes(){
 }
 function jarvisSay(text,add=true){
   if(add){S.chat.push({role:'ai',text,ts:Date.now()});if(S.chat.length>120)S.chat.shift();save('jarvis_chat',S.chat);renderJarvisLog();}
-  if(S.settings.tts&&'speechSynthesis' in window){
-    try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text.replace(/[*_`#]/g,''));
+  if(!S.settings.tts)return;
+  const clean=String(text||'').replace(/[*_`#]/g,'').slice(0,600);
+  if(window.AndroidBridge?.speak){
+    try{AndroidBridge.speak(clean);return;}catch{}
+  }
+  if('speechSynthesis' in window){
+    try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(clean);
       const vs=speechSynthesis.getVoices();if(vs.length)u.voice=vs.find(v=>/en/i.test(v.lang))||vs[0];
       u.rate=S.jarvisMode==='Fast'?1.15:S.jarvisMode==='Deep'?.9:1;speechSynthesis.speak(u);}catch{}
   }
@@ -315,7 +338,7 @@ function jarvisUser(text){
     .then(r=>jarvisSay(r||'I am listening.')).catch(()=>{
       const replies=[
         'I can generate images, build checklists, set reminders, enhance photos, and open any tab. What should we do?',
-        'Settings has your AI provider keys — connect Gemini, OpenAI, or OpenRouter for live conversation.',
+        'Free AI chat is temporarily busy — tap the orb to speak, or try again in a moment. Everything else works offline too.',
         'Try: "generate a neon city", "make a checklist for my trip", or "remind me in 5 minutes to stretch".'
       ];jarvisSay(replies[Math.floor(Math.random()*replies.length)]);
     });
@@ -332,9 +355,23 @@ function renderAgents(){
   $$('[data-ag]',$('#agents-list')).forEach(i=>i.onchange=()=>{const a=S.agents.find(x=>x.id===i.dataset.ag);a.on=i.checked;save('agents',S.agents);});
 }
 let recognition=null;
+window.__nativeVoiceState=(st)=>{
+  orbListening=st==='listening';
+  $('#orb-box')?.classList.toggle('listening',orbListening);
+  $('#orb-box')?.classList.toggle('speaking',st==='speaking');
+  if($('#orb-core'))$('#orb-core').textContent=st==='listening'?'LISTENING':st==='speaking'?'SPEAKING':'JARVIS';
+};
+window.__nativeVoiceResult=(text)=>{window.__nativeVoiceState('idle');if(!text)return;
+  $('#jarvis-input').value=text;jarvisUser(text);};
+window.__nativeVoiceError=(msg)=>{window.__nativeVoiceState('idle');toast(msg||'Microphone unavailable','bad');};
 function toggleListen(){
+  if(window.AndroidBridge?.startVoice){
+    if(orbListening){try{AndroidBridge.stopVoice();}catch{}}
+    else{try{AndroidBridge.startVoice();}catch(e){toast('Could not start mic','bad');}}
+    return;
+  }
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){toast('Voice input not supported in this browser','bad');$('#jarvis-input').focus();return;}
+  if(!SR){toast('Voice input needs the Android app — type below','bad');$('#jarvis-input').focus();return;}
   if(orbListening){recognition?.stop();return;}
   recognition=new SR();recognition.lang='en-US';recognition.interimResults=false;
   recognition.onstart=()=>{orbListening=true;$('#orb-box').classList.add('listening');$('#orb-core').textContent='LISTENING';};
@@ -350,17 +387,18 @@ function renderProviderFields(){
   const f=(key,label,type='text',ph='',hint='')=>`<div class="field"><label class="label">${label}</label>
     <input type="${type}" data-set="${key}" value="${esc(s[key]||'')}" placeholder="${esc(ph)}">${hint?`<div class="tiny muted mt" style="margin-top:3px">${hint}</div>`:''}</div>`;
   let html='';
-  if(p==='pollinations')html='<div class="hint-box"><b>Free, no key, no credit card.</b> Generates real AI images via Pollinations Free Classic (Sana, up to 768×768, 1 image every 45 seconds per network). The AI Agent uses its offline local planner; Jarvis voice and all tools work. For free live chat / LLM Agent planning, create a free Arena.ai key and switch provider to Arena.ai above.</div>';
-  if(p==='arena')html=f('arenaKey','Arena.ai API Key','password','','Free key at platform.arena.ai — use <b>arena-auto</b> with promotional router credits (no card needed). Images use Pollinations Free automatically.')+f('arenaChat','Arena Chat Model','text',s.arenaChat);
+  if(p==='pollinations')html='<div class="hint-box"><b>No key, no signup, no credit card.</b> Uses OVHcloud free SDXL (1024×1024) when available, then Pollinations Free AI (1 image / 45 sec), then offline art — so generation never fails. Jarvis speaks and listens using your phone mic, and the AI Agent uses free OVH chat with a local planner fallback.</div>'+f('ovhChat','Free Chat / Agent Model','text',s.ovhChat);
+  if(p==='ovh')html='<div class="hint-box"><b>OVHcloud AI Endpoints</b> — free public SDXL image + Qwen chat, no key required. Free anonymous quota is limited, so the app automatically falls back to Pollinations Free and offline art when the quota is used.</div>'+f('ovhKey','OVH API Key (optional)','password','','Only needed if you have an OVHcloud account for higher limits')+f('ovhImage','Image Model','text',s.ovhImage)+f('ovhChat','Chat Model','text',s.ovhChat);
+  if(p==='arena')html='<div class="hint-box"><b>Arena.ai</b> chat + LLM Agent using <b>arena-auto</b> with promotional router credits (free key, no card at platform.arena.ai). Images use the free OVH/Pollinations chain automatically.</div>'+f('arenaKey','Arena.ai API Key','password','','Create a free key at platform.arena.ai')+f('arenaChat','Arena Chat Model','text',s.arenaChat);
   if(p==='cloudflare')html='<div class="hint-box"><b>Free tier: 10,000 Neurons/day</b> (~170 FLUX images/day), no credit card. Create a free account at dash.cloudflare.com → Workers AI → Use REST API to copy Account ID and API Token.</div>'+f('cfAccount','Cloudflare Account ID','text')+f('cfToken','Workers AI API Token','password')+f('cfImage','Image Model','text',s.cfImage)+f('cfChat','Chat Model','text',s.cfChat);
-  if(p==='demo')html='<div class="hint-box">Demo mode creates procedural artwork and demo video completely offline. Choose <b>Pollinations Free</b> for real AI images with no key or credit.</div>';
+  if(p==='demo')html='<div class="hint-box">Offline procedural artwork and demo video — works with no internet. Choose <b>Free AI (No Key)</b> for real AI images and Jarvis voice.</div>';
   if(p==='gemini')html=f('geminiKey','API Key','password','AIza…','Get a key at aistudio.google.com')+f('geminiImage','Image Model','text',s.geminiImage)+
     f('geminiVideo','Video Model (Veo)','text',s.geminiVideo)+f('geminiChat','Chat Model','text',s.geminiChat);
   if(p==='openai')html=f('openaiKey','API Key','password','sk-…')+f('openaiImage','Image Model','text',s.openaiImage)+f('openaiChat','Chat Model','text',s.openaiChat);
   if(p==='openrouter')html=f('openrouterKey','API Key','password','sk-or-…')+f('openrouterImage','Image Model (optional)','text','','Leave blank if your OpenRouter account has no image model')+f('openrouterChat','Chat Model','text',s.openrouterChat);
   if(p==='custom')html=f('customBase','Base URL','text','http://127.0.0.1:1234/v1')+f('customKey','API Key (optional)','password')+
     f('customImage','Image Model','text','', 'Leave blank to use Demo art')+f('customChat','Chat Model','text','');
-  if(p==='opencode')html='<div class="hint-box">Text-only bridge: run <code>bash bridge.sh</code> in Termux inside the project folder, then set Base URL to <code>http://127.0.0.1:8787</code>. Images use Pollinations Free automatically.</div>'+f('bridgeUrl','Local Bridge URL','text',s.bridgeUrl)+f('bridgeModel','OpenCode Model','text',s.bridgeModel);
+  if(p==='opencode')html='<div class="hint-box">Text bridge: run <code>bash bridge.sh</code> in Termux inside the project folder, then set Base URL to <code>http://127.0.0.1:8787</code>. Free OVH chat is used when the bridge is offline; images use the free chain.</div>'+f('bridgeUrl','Local Bridge URL','text',s.bridgeUrl)+f('bridgeModel','OpenCode Model','text',s.bridgeModel);
   $('#provider-fields').innerHTML=html;
   $$('[data-set]',$('#provider-fields')).forEach(inp=>inp.oninput=()=>{S.settings[inp.dataset.set]=inp.value;saveSettings();updateStatus();});
 }
@@ -381,17 +419,17 @@ function bootAgent(){
     $('#conn-result').textContent='Testing…';
     try{
       if(S.settings.provider==='demo'){$('#conn-result').textContent='Offline Demo is always ready (no internet needed).';return;}
-      if(S.settings.provider==='pollinations'){
-        $('#conn-result').textContent='Testing Pollinations Free (real image)…';
-        const r=await generateImage({prompt:'a tiny red cube on white background',style:'None',w:256,h:256});
-        $('#conn-result').textContent='Connected ✓ Real AI image received from '+r.provider+'.';return;
-      }
-      const r=await chatText([{role:'user',content:'Reply with the single word: OK'}]);
-      $('#conn-result').textContent='Connected ✓ '+(r||'').slice(0,60);
+      $('#conn-result').textContent='Testing real AI image (free, no key)…';
+      const img=await generateImage({prompt:'a tiny red cube on white background',style:'None',w:256,h:256});
+      let chatLine='';
+      try{const r=await chatText([{role:'user',content:'Reply with the single word: OK'}]);chatLine=' · Chat ✓ '+(r||'').replace(/\s+/g,' ').slice(0,40);}
+      catch(e){chatLine=' · Chat: '+e.message.slice(0,60);}
+      $('#conn-result').textContent='Connected ✓ Image from '+img.provider+chatLine;
     }catch(e){$('#conn-result').textContent='Failed: '+e.message;}
   };
   $('#btn-self-test').onclick=async()=>{
     const lines=['Native bridge: '+(window.AndroidBridge?'ACTIVE':'browser fallback'),
+      'Voice: '+(window.AndroidBridge?.startVoice?'Native Android mic + TTS':'Web Speech / typing'),
       'Storage: '+(window.indexedDB?'IndexedDB ready':'memory only'),
       'Provider: '+S.settings.provider];
     try{
@@ -399,9 +437,13 @@ function bootAgent(){
       lines.push('Offline art engine: OK ('+Math.round(u.length/1024)+' KB)');
     }catch(e){lines.push('Offline art engine: FAILED — '+e.message);}
     if(S.settings.provider!=='demo'){
+      S.ovhQuotaOut=false;
       try{const r=await generateImage({prompt:'a small test cube',style:'None',w:256,h:256});
         lines.push('Live image API: OK ('+r.provider+')');}
       catch(e){lines.push('Live image API: FAILED — '+e.message);}
+      try{const t=await chatText([{role:'user',content:'Reply OK'}]);
+        lines.push('Live chat/Agent: OK ('+(t||'').slice(0,30).replace(/\s+/g,' ')+')');}
+      catch(e){lines.push('Live chat/Agent: FAILED — '+e.message);}
     }
     $('#conn-result').innerHTML=lines.map(esc).join('<br>');
     modal('Self-Test Results',lines.map(esc).join('<br>'));
@@ -443,7 +485,7 @@ function bootAgent(){
   $('#btn-jarvis-mic').onclick=toggleListen;
   $('#btn-jarvis-voice').onclick=()=>{S.settings.tts=!S.settings.tts;saveSettings();$('#btn-jarvis-voice').textContent='Voice replies: '+(S.settings.tts?'On':'Off');};
   $('#btn-jarvis-voice').textContent='Voice replies: '+(S.settings.tts?'On':'Off');
-  $('#btn-jarvis-stop').onclick=()=>speechSynthesis?.cancel();
+  $('#btn-jarvis-stop').onclick=()=>{try{AndroidBridge?.stopSpeak?.();}catch{}try{speechSynthesis?.cancel();}catch{}window.__nativeVoiceState?.('idle');};
   $('#btn-jarvis-agents').onclick=()=>switchTab('jarvis');
   $('#jarvis-mode').onclick=showJarvisModes;
   $('#btn-jarvis-clear').onclick=()=>{S.chat=[];save('jarvis_chat',S.chat);renderJarvisLog();};

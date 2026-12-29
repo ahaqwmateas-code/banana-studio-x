@@ -16,6 +16,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
 import android.util.Base64;
 import android.util.Log;
 import android.webkit.CookieManager;
@@ -45,6 +49,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -56,6 +61,11 @@ public class MainActivity extends Activity {
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE = 1001;
+    private SpeechRecognizer speechRecognizer;
+    private TextToSpeech tts;
+    private String pendingSpeech = null;
+    private boolean ttsReady = false;
+    private boolean pendingVoiceStart = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -116,6 +126,13 @@ public class MainActivity extends Activity {
                 Log.d("BXWeb", cm.message());
                 return true;
             }
+            @Override
+            public void onPermissionRequest(final android.webkit.PermissionRequest request) {
+                runOnUiThread(() -> {
+                    try { request.grant(request.getResources()); }
+                    catch (Exception ignored) { request.deny(); }
+                });
+            }
         });
 
         if (Build.VERSION.SDK_INT <= 28 &&
@@ -126,7 +143,106 @@ public class MainActivity extends Activity {
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 201);
         }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 202);
+        }
+        initTts();
         startAssetServer();
+    }
+
+    private void initTts() {
+        try {
+            tts = new TextToSpeech(this, status -> {
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsReady = true;
+                    int r = tts.setLanguage(Locale.US);
+                    if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        tts.setLanguage(Locale.getDefault());
+                    }
+                    if (pendingSpeech != null) {
+                        String s = pendingSpeech;
+                        pendingSpeech = null;
+                        speakNow(s);
+                    }
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private void speakNow(final String text) {
+        if (tts == null || !ttsReady) { pendingSpeech = text; return; }
+        runOnUiThread(() -> {
+            try {
+                js("window.__nativeVoiceState && window.__nativeVoiceState(" + JSONObject.quote("speaking") + ");");
+                tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                    @Override public void onStart(String id) {}
+                    @Override public void onDone(String id) {
+                        js("window.__nativeVoiceState && window.__nativeVoiceState(" + JSONObject.quote("idle") + ");");
+                    }
+                    @Override public void onError(String id) {
+                        js("window.__nativeVoiceState && window.__nativeVoiceState(" + JSONObject.quote("idle") + ");");
+                    }
+                });
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "bxvoice");
+            } catch (Exception e) {
+                js("window.__nativeVoiceState && window.__nativeVoiceState(" + JSONObject.quote("idle") + ");");
+            }
+        });
+    }
+
+    private void startVoiceNow() {
+        runOnUiThread(() -> {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                pendingVoiceStart = true;
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 202);
+                return;
+            }
+            try {
+                if (tts != null) tts.stop();
+                if (speechRecognizer == null) {
+                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                    speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                        @Override public void onReadyForSpeech(Bundle p) {}
+                        @Override public void onBeginningOfSpeech() {}
+                        @Override public void onRmsChanged(float rms) {}
+                        @Override public void onBufferReceived(byte[] b) {}
+                        @Override public void onEndOfSpeech() {
+                            js("window.__nativeVoiceState && window.__nativeVoiceState(" + JSONObject.quote("idle") + ");");
+                        }
+                        @Override public void onError(int err) {
+                            String msg = err == SpeechRecognizer.ERROR_NO_MATCH ? "Didn't catch that — tap the orb and try again"
+                                    : err == SpeechRecognizer.ERROR_AUDIO ? "Microphone unavailable"
+                                    : "Voice recognition error " + err;
+                            js("window.__nativeVoiceError && window.__nativeVoiceError(" + JSONObject.quote(msg) + ");");
+                        }
+                        @Override public void onResults(Bundle res) {
+                            ArrayList<String> list = res.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                            String text = (list != null && !list.isEmpty()) ? list.get(0) : "";
+                            js("window.__nativeVoiceResult && window.__nativeVoiceResult(" + JSONObject.quote(text) + ");");
+                        }
+                        @Override public void onPartialResults(Bundle p) {}
+                        @Override public void onEvent(int t, Bundle p) {}
+                    });
+                }
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                js("window.__nativeVoiceState && window.__nativeVoiceState(" + JSONObject.quote("listening") + ");");
+                speechRecognizer.startListening(intent);
+            } catch (Exception e) {
+                js("window.__nativeVoiceError && window.__nativeVoiceError(" + JSONObject.quote("Could not start microphone") + ");");
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] grants) {
+        super.onRequestPermissionsResult(code, perms, grants);
+        if (code == 202 && grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED && pendingVoiceStart) {
+            pendingVoiceStart = false;
+            startVoiceNow();
+        }
     }
 
     /* Local HTTP server for bundled assets: gives a real origin for localStorage/IndexedDB */
@@ -362,6 +478,29 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { uiToast("Share unavailable"); }
             });
         }
+
+        @JavascriptInterface
+        public void startVoice() { startVoiceNow(); }
+
+        @JavascriptInterface
+        public void stopVoice() {
+            runOnUiThread(() -> {
+                try { if (speechRecognizer != null) speechRecognizer.stopListening(); } catch (Exception ignored) {}
+                js("window.__nativeVoiceState && window.__nativeVoiceState(" + JSONObject.quote("idle") + ");");
+            });
+        }
+
+        @JavascriptInterface
+        public void speak(String text) { speakNow(text == null ? "" : text); }
+
+        @JavascriptInterface
+        public void stopSpeak() {
+            runOnUiThread(() -> {
+                try { if (tts != null) tts.stop(); } catch (Exception ignored) {}
+                pendingSpeech = null;
+                js("window.__nativeVoiceState && window.__nativeVoiceState(" + JSONObject.quote("idle") + ");");
+            });
+        }
     }
 
     @Override
@@ -394,6 +533,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         try { if (assetServer != null) assetServer.close(); } catch (Exception ignored) {}
+        try { if (speechRecognizer != null) speechRecognizer.destroy(); } catch (Exception ignored) {}
+        try { if (tts != null) tts.shutdown(); } catch (Exception ignored) {}
         pool.shutdownNow();
         super.onDestroy();
     }
