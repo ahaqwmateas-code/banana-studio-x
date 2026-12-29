@@ -132,7 +132,13 @@ public class MainActivity extends Activity {
     /* Local HTTP server for bundled assets: gives a real origin for localStorage/IndexedDB */
     private void startAssetServer() {
         try {
-            assetServer = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+            // Fixed loopback port keeps a stable origin so localStorage (API keys, settings)
+            // and IndexedDB (gallery) persist across app restarts.
+            try {
+                assetServer = new ServerSocket(18787, 50, InetAddress.getByName("127.0.0.1"));
+            } catch (java.io.IOException busy) {
+                assetServer = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+            }
             final int port = assetServer.getLocalPort();
             pool.execute(() -> {
                 while (!assetServer.isClosed()) {
@@ -269,6 +275,20 @@ public class MainActivity extends Activity {
                 final String fpay = payload;
                 js("window.__nativeResolve(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(fpay) + ");");
             });
+        }
+
+        @JavascriptInterface
+        public String prefGet(String key) {
+            try {
+                return getSharedPreferences("bx_data", MODE_PRIVATE).getString(key, null);
+            } catch (Exception e) { return null; }
+        }
+
+        @JavascriptInterface
+        public void prefSet(String key, String value) {
+            try {
+                getSharedPreferences("bx_data", MODE_PRIVATE).edit().putString(key, value).apply();
+            } catch (Exception ignored) {}
         }
 
         @JavascriptInterface

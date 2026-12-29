@@ -460,6 +460,17 @@ function bootFail(e){
   }catch{}
 }
 window.addEventListener?.('error',e=>{if(!e.message?.includes('ResizeObserver'))bootFail(e.error||e.message);});
+function restoreNativePrefs(){
+  if(!window.AndroidBridge?.prefGet)return;
+  for(const k of ['settings','gallery','history','notes','reminders','agents','jarvis_chat']){
+    try{
+      if(localStorage.getItem('sx_'+k))continue;
+      const v=AndroidBridge.prefGet(k);
+      if(v)localStorage.setItem('sx_'+k,v);
+    }catch{}
+  }
+}
+restoreNativePrefs();
 DB.init().then(()=>{
   try{bootCore();bootAgent();checkReminders();
     if(window.AndroidBridge?.showToast)nativeToast('Banana Studio X ready');

@@ -36,7 +36,11 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const clone=o=>JSON.parse(JSON.stringify(o));
 const load=(k,d)=>{try{const v=localStorage.getItem('sx_'+k);return v?JSON.parse(v):clone(d);}catch{return clone(d);}};
-const save=(k,v)=>{try{localStorage.setItem('sx_'+k,JSON.stringify(v));}catch(e){toast('Storage full — clear old images in Settings','bad');}};
+const save=(k,v)=>{
+  const j=JSON.stringify(v);
+  try{localStorage.setItem('sx_'+k,j);}catch(e){toast('Storage full — clear old images in Settings','bad');}
+  try{window.AndroidBridge?.prefSet?.(k,j);}catch{}
+};
 
 function toast(msg,kind=''){
   const w=$('#toast-wrap'); const el=document.createElement('div');
