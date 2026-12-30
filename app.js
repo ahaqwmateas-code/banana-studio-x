@@ -105,11 +105,11 @@ const S={
   result:null, triple:[], gen:{running:false,cancel:false,abort:null},
   history:load('history',[]), gallery:load('gallery',[]), notes:load('notes',[]),
   reminders:load('reminders',[]), agents:load('agents',DEFAULT_AGENTS),
-  chat:load('jarvis_chat',[]), jarvisMode:'Balanced', agentOutputs:[], ovhQuotaOut:false,
+  chat:load('jarvis_chat',[]), jarvisMode:'Balanced', agentOutputs:[], ovhCooldownUntil:0, freeChatCooldownUntil:0, promptCache:{},
   enhance:{before:null,after:null,params:{bright:0,contrast:0,sat:0,warm:0,sharp:0,vig:0,scale:100},undo:[],redo:[],split:50}
 };
 const DEF_SETTINGS={
-  provider:'pollinations', dark:true, autoTheme:false, eye:false, tts:true,
+  provider:'pollinations', dark:true, autoTheme:false, eye:false, tts:true, promptBoost:false,
   ovhKey:'', ovhImage:'stable-diffusion-xl-base-v10', ovhChat:'Qwen3.8-27B',
   geminiKey:'', geminiImage:'gemini-2.5-flash-image', geminiVideo:'veo-3.0-generate-001', geminiChat:'gemini-2.5-flash',
   openaiKey:'', openaiImage:'gpt-image-1', openaiChat:'gpt-4o-mini',
@@ -345,14 +345,52 @@ async function reqJSON(url,opts={}){
     return j;
   } finally {clearTimeout(timer); if(S.gen.abort===ctl)S.gen.abort=null;}
 }
+const STYLE_HINT={
+  Cinematic:'cinematic lighting, anamorphic composition', Photorealistic:'photorealistic, natural lighting, 35mm photograph',
+  Anime:'anime illustration, clean linework, cel shading', 'Oil Painting':'oil painting on canvas, visible brushstrokes',
+  Watercolor:'delicate watercolor painting, soft washes', Cyberpunk:'cyberpunk aesthetic, neon glow, rain-slicked surfaces',
+  Fantasy:'epic fantasy art, magical atmosphere', 'Sci-Fi':'sci-fi concept art, futuristic detail',
+  '3D Render':'high-end 3D render, octane lighting', 'Pixel Art':'crisp pixel art, retro game palette',
+  'Vintage Film':'vintage film photograph, subtle grain', 'Neon Noir':'neon noir, high contrast, moody shadows',
+  Minimalist:'minimalist composition, clean negative space', Surrealism:'surrealist dreamlike composition',
+  'Art Deco':'art deco design, geometric gold accents', 'Studio Lighting':'professional studio lighting, softbox highlights',
+  'Product Shot':'studio product photography, crisp detail', Portrait:'portrait photography, shallow depth of field',
+  'Dark Fantasy':'dark fantasy, dramatic chiaroscuro', 'Studio Ghibli':'hand-painted animated film background, warm light',
+  'Comic Book':'comic book illustration, bold ink outlines', Isometric:'isometric 3D diorama, clean geometry',
+  Abstract:'abstract geometric composition, bold color', 'Fashion Editorial':'high-fashion editorial photograph',
+  'Intricate Details':'ornate intricate detail, sharp focus', Monochrome:'black and white monochrome, rich tonal range',
+  'Golden Hour':'golden hour sunlight, warm rim light'
+};
 function fullPrompt(prompt,style,w,h){
   let p=(prompt||'').trim().replace(/\s+/g,' ');
-  if(style&&style!=='None')p+=(p?', ':'')+style+', highly detailed, sharp focus, professional lighting, rich color grading';
-  else p+=(p?', ':'')+'highly detailed, sharp focus, cinematic composition';
-  return p.slice(0,1200);
+  const hint=style&&style!=='None'?(STYLE_HINT[style]||style+', detailed'):'';
+  if(hint)p+=(p?', ':'')+hint;
+  return p.slice(0,900);
+}
+async function polishPrompt(fp,style){
+  if(!S.settings.promptBoost)return fp;
+  const key=fp+'|'+(style||'');
+  if(S.promptCache[key])return S.promptCache[key];
+  try{
+    const txt=await freeChatText([
+      {role:'system',content:'You are a literal image prompt editor. Preserve the exact subject, objects, count, colors, location and action. Never invent new subjects, text, or logos. Output only the rewritten prompt in one sentence, under 55 words.'},
+      {role:'user',content:'Rewrite for an AI image generator: '+fp}
+    ]);
+    const out=String(txt||'').replace(/^["'`]|["'`]$/g,'').replace(/^(rewritten\s+)?prompt\s*:\s*/i,'').trim().split('\n')[0];
+    if(out.length>20&&out.length<700){S.promptCache[key]=out;return out;}
+  }catch(e){console.warn('Prompt boost skipped:',e?.message);}
+  return fp;
 }
 function imagesToGeminiParts(slots){
   return slots.filter(Boolean).map(s=>{const q=dataUrlParts(s.dataUrl);return q?{inline_data:{mime_type:q.mime,data:q.data}}:null;}).filter(Boolean);
+}
+function sniffMime(b64){
+  if(b64.startsWith('/9j/'))return 'image/jpeg';
+  if(b64.startsWith('iVBOR'))return 'image/png';
+  if(b64.startsWith('UklGR'))return 'image/webp';
+  if(b64.startsWith('R0lGOD'))return 'image/gif';
+  if(b64.startsWith('AAAAHGZ0eXB'))return 'video/mp4';
+  return '';
 }
 async function reqBlob(url,opts={}){
   const ctl=new AbortController();S.gen.abort=ctl;
@@ -363,8 +401,19 @@ async function reqBlob(url,opts={}){
       let msg=txt;try{const j=JSON.parse(txt);msg=j?.error?.message||j?.message||j?.error?.code||txt;}catch{}
       throw new Error(msg||`HTTP ${r.status}`);}
     const blob=await r.blob();
-    if(blob.type&&blob.type.includes('json'))throw new Error((await blob.text()).slice(0,200));
-    return await new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=rej;f.readAsDataURL(blob);});
+    let dataUrl=await new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=rej;f.readAsDataURL(blob);});
+    const comma=dataUrl.indexOf(',');
+    if(comma<0)throw new Error('Empty response from image service');
+    const b64=dataUrl.slice(comma+1);
+    // Native bridge labels binary blobs application/octet-stream — fix real MIME so WebView renders them
+    const mime=sniffMime(b64);
+    if(mime)return 'data:'+mime+';base64,'+b64;
+    // A 200 response containing JSON is an API error, not an image
+    try{
+      const j=JSON.parse(atob(b64.slice(0,Math.min(b64.length,4000))));
+      if(j.error||j.status>=400)throw new Error(j.error?.message||j.message||j.error?.code||'Image service error');
+    }catch(e){if(e instanceof Error&&!/JSON|atob|InvalidCharacterError/i.test(e.message))throw e;}
+    return dataUrl;
   } finally {clearTimeout(timer);if(S.gen.abort===ctl)S.gen.abort=null;}
 }
 const OVH_BASE='https://oai.endpoints.kepler.ai.cloud.ovh.net/v1';
@@ -384,12 +433,13 @@ async function ovhImage(fp,w,h,idx=0){
 async function pollinationsImage(fp,w,h,idx=0){
   const W=Math.min(768,Math.max(256,Math.round(w||768))),H=Math.min(768,Math.max(256,Math.round(h||768)));
   const seed=(hashStr(fp)+idx*7919+Math.floor(Math.random()*9999999))>>>0;
-  const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(fp.slice(0,900))}?width=${W}&height=${H}&seed=${seed}&enhance=true&nologo=true`;
+  const neg='blurry, low quality, distorted anatomy, extra objects, text, watermark, logo';
+  const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(fp.slice(0,900))}?width=${W}&height=${H}&seed=${seed}&enhance=false&quality=high&negative_prompt=${encodeURIComponent(neg)}&nologo=true`;
   let last;
   for(let attempt=0;attempt<2;attempt++){
     try{
       const dataUrl=await reqBlob(url,{method:'GET',timeout:90000});
-      return {dataUrl,provider:'Pollinations Free',model:'sana-enhanced'};
+      return {dataUrl,provider:'Pollinations Free',model:'sana'};
     }catch(e){last=e;if(attempt===0)await sleep(6000);}
   }
   throw new Error(`Pollinations Free: ${last?.message||'busy'}`);
@@ -408,9 +458,15 @@ function contentOf(msg){
   return '';
 }
 async function freeChatText(body){
-  const j=await ovhRequest('/chat/completions',{model:S.settings.ovhChat||'Qwen3.8-27B',messages:body,max_tokens:1200,temperature:.6});
-  const m=j.choices?.[0]?.message;
-  return contentOf(m)||'';
+  if(Date.now()<S.freeChatCooldownUntil)throw new Error('Free chat cooling down for a few seconds');
+  try{
+    const j=await ovhRequest('/chat/completions',{model:S.settings.ovhChat||'Qwen3.8-27B',messages:body,max_tokens:1200,temperature:.6});
+    const m=j.choices?.[0]?.message;
+    return contentOf(m)||'';
+  }catch(e){
+    if(/429|rate limit/i.test(String(e?.message||e)))S.freeChatCooldownUntil=Date.now()+35000;
+    throw e;
+  }
 }
 async function chatText(messages,opts={}){
   const s=S.settings, p=s.provider;
@@ -459,7 +515,7 @@ window.chatText=chatText;
 
 async function freeImageChain(fp,opts){
   const tries=[];
-  const chain=S.ovhQuotaOut?['pollinations','demo']:['ovh','pollinations','demo'];
+  const chain=Date.now()<S.ovhCooldownUntil?['pollinations','demo']:['ovh','pollinations','demo'];
   for(const k of chain){
     if(S.gen.cancel)throw new Error('Cancelled');
     try{
@@ -470,22 +526,26 @@ async function freeImageChain(fp,opts){
       return {dataUrl,provider:'Offline Fallback',model:'procedural'};
     }catch(e){
       const m=String(e?.message||e);
-      if(k==='ovh'&&/429|rate limit|quota|year/i.test(m))S.ovhQuotaOut=true;
+      if(k==='ovh'&&/429|rate limit|quota|year/i.test(m))S.ovhCooldownUntil=Date.now()+300000;
       tries.push(k+': '+m.slice(0,120));
     }
   }
   throw new Error('All free image backends busy: '+tries.join(' | '));
 }
 async function generateImage(opts){
-  const s=S.settings, p=s.provider, fp=fullPrompt(opts.prompt,opts.style,opts.w,opts.h);
-  if(p==='demo')return {dataUrl:await demoArt(fp,opts.style,opts.w,opts.h,opts.index||0),provider:'Offline Demo',model:'procedural'};
-  if(p==='pollinations'||p==='ovh'||p==='arena'||p==='opencode')return await freeImageChain(fp,opts);
+  const s=S.settings, p=s.provider;
+  let fp=fullPrompt(opts.prompt,opts.style,opts.w,opts.h);
+  if(p==='demo')return {dataUrl:await demoArt(fp,opts.style,opts.w,opts.h,opts.index||0),provider:'Offline Demo',model:'procedural',promptUsed:fp};
+  if(p==='pollinations'||p==='ovh'||p==='arena'||p==='opencode'){
+    fp=await polishPrompt(fp,opts.style);
+    return {...(await freeImageChain(fp,opts)),promptUsed:fp};
+  }
   try{
     if(p==='cloudflare'){
       const j=await cloudflareRun(s.cfImage||'@cf/black-forest-labs/flux-1-schnell',{prompt:fp,steps:4});
       const b=j.result?.image;
       if(!b)throw new Error(j.errors?.[0]?.message||'Cloudflare returned no image.');
-      return {dataUrl:b64ToDataUrl(b,'image/jpeg'),provider:'Cloudflare AI',model:s.cfImage};
+      return {dataUrl:b64ToDataUrl(b,'image/jpeg'),provider:'Cloudflare AI',model:s.cfImage,promptUsed:fp};
     }
     if(p==='gemini'){
       if(!s.geminiKey)throw new Error('Gemini API key missing in Settings.');
@@ -496,7 +556,7 @@ async function generateImage(opts){
       const img=partsOut.find(x=>x.inlineData||x.inline_data);
       if(!img)throw new Error(j.candidates?.[0]?.finishReason==='SAFETY'?'Blocked by safety filters. Try a different prompt.':'No image returned. Check the model name in Settings.');
       const q=img.inlineData||img.inline_data;
-      return {dataUrl:b64ToDataUrl(q.data,q.mimeType||q.mime_type||'image/png'),provider:'Gemini',model:s.geminiImage};
+      return {dataUrl:b64ToDataUrl(q.data,q.mimeType||q.mime_type||'image/png'),provider:'Gemini',model:s.geminiImage,promptUsed:fp};
     }
     if(p==='openai'||p==='custom'||p==='openrouter'){
       const cfg=p==='openai'?{base:'https://api.openai.com/v1',key:s.openaiKey,model:s.openaiImage}
@@ -510,7 +570,7 @@ async function generateImage(opts){
       const j=await reqJSON(cfg.base+'/images/generations',{method:'POST',headers:h,body:JSON.stringify(payload)});
       const d=j.data?.[0];
       if(!d)throw new Error('No image returned by provider.');
-      return {dataUrl:d.b64_json?b64ToDataUrl(d.b64_json,'image/png'):d.url,provider:p,model:cfg.model};
+      return {dataUrl:d.b64_json?b64ToDataUrl(d.b64_json,'image/png'):d.url,provider:p,model:cfg.model,promptUsed:fp};
     }
     throw new Error('Unknown provider');
   }catch(e){
@@ -573,12 +633,15 @@ function initStudio(){
   $('#creativity').addEventListener('input',e=>{$('#creativity-val').textContent=e.target.value+'%';});
   $('#btn-clear-prompt').onclick=()=>{$('#prompt').value='';$('#prompt-count').textContent='0 chars';};
   $('#btn-random-prompt').onclick=()=>{const list=curatedPrompts.map(c=>c.prompt);$('#prompt').value=list[Math.floor(Math.random()*list.length)];$('#prompt-count').textContent=$('#prompt').value.length+' chars';};
+  $('#set-prompt-boost').checked=!!S.settings.promptBoost;
+  $('#set-prompt-boost').onchange=e=>{S.settings.promptBoost=e.target.checked;saveSettings();toast(S.settings.promptBoost?'Auto Polish ON':'Using your exact words');};
   $('#btn-ai-prompt').onclick=async()=>{
     const p=$('#prompt').value.trim();if(!p)return toast('Write a basic prompt first','bad');
-    toast('Enhancing prompt…');
+    toast('Polishing prompt (free AI)…');
     try{
-      const out=await chatText([{role:'user',content:`Improve this image-generation prompt into a rich, vivid, specific prompt (one paragraph, no preamble): ${p}`}],{system:'You are an expert AI art prompt engineer.'});
-      if(out){$('#prompt').value=out.trim();$('#prompt-count').textContent=out.length+' chars';toast('Prompt enhanced','good');}
+      const out=await chatText([{role:'user',content:`Rewrite this image prompt into one clear, literal, highly specific visual description. Keep the EXACT same subject, objects, count, colors, setting and action. Do NOT add extra subjects, text or logos. Output only the rewritten prompt, max 55 words.\n\n${p}`}],{system:'Literal image prompt editor. Preserve user intent exactly.'});
+      const clean=String(out||'').replace(/^["'`]|["'`]$/g,'').replace(/^(rewritten\s+)?prompt\s*:\s*/i,'').trim().split('\n')[0];
+      if(clean){$('#prompt').value=clean;$('#prompt-count').textContent=clean.length+' chars';toast('Prompt polished','good');}
     }catch(e){toast(e.message,'bad');}
   };
   // slots
@@ -622,9 +685,13 @@ function setSlot(i,dataUrl){
 window.setSlot=setSlot;
 
 function renderStage(){
-  const st=$('#stage'),acts=$('#stage-actions');
-  if(!S.result){st.innerHTML='<div class="placeholder">'+icoHTML('image')+'<div>Your creation will appear here</div></div>';acts.style.display='none';return;}
+  const st=$('#stage'),acts=$('#stage-actions'),meta=$('#result-meta');
+  if(!S.result){st.innerHTML='<div class="placeholder">'+icoHTML('image')+'<div>Your creation will appear here</div></div>';acts.style.display='none';if(meta)meta.style.display='none';return;}
   acts.style.display='flex';
+  if(meta){
+    meta.style.display='block';
+    meta.innerHTML='<span class="badge">'+esc(S.result.provider||'AI')+'</span><span class="prompt-used">'+esc(S.result.promptUsed||S.result.prompt||'')+'</span>';
+  }
   const multi=S.triple.length>1;
   if(multi){
     st.innerHTML='<div class="triple">'+S.triple.map(u=>`<div class="cell">${S.result.type==='video'?`<video src="${u}" controls></video>`:`<img src="${u}" alt="variation">`}</div>`).join('')+'</div>';

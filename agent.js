@@ -394,10 +394,10 @@ function renderProviderFields(){
   const f=(key,label,type='text',ph='',hint='')=>`<div class="field"><label class="label">${label}</label>
     <input type="${type}" data-set="${key}" value="${esc(s[key]||'')}" placeholder="${esc(ph)}">${hint?`<div class="tiny muted mt" style="margin-top:3px">${hint}</div>`:''}</div>`;
   let html='';
-  if(p==='pollinations')html='<div class="hint-box"><b>No key, no signup, no credit card.</b> Uses OVHcloud free SDXL (1024×1024) when available, then Pollinations Free AI (1 image / 45 sec), then offline art — so generation never fails. Jarvis speaks and listens using your phone mic, and the AI Agent uses free OVH chat with a local planner fallback.</div>'+f('ovhChat','Free Chat / Agent Model','text',s.ovhChat);
+  if(p==='pollinations')html='<div class="hint-box"><b>No key, no signup, no credit card.</b> Uses your exact prompt (no hidden rewriting), tries OVHcloud free SDXL 1024px first, then Pollinations Free (1 image / 45 sec), then offline art so it never fails. Enable <b>Auto Polish</b> in Studio to let free AI refine your prompt, or tap <b>AI Polish Prompt</b> manually. For 100+ high-quality images/day with no paid credit, choose <b>Cloudflare AI</b> below (free account, no card).</div>'+f('ovhChat','Free Chat / Polish Model','text',s.ovhChat);
   if(p==='ovh')html='<div class="hint-box"><b>OVHcloud AI Endpoints</b> — free public SDXL image + Qwen chat, no key required. Free anonymous quota is limited, so the app automatically falls back to Pollinations Free and offline art when the quota is used.</div>'+f('ovhKey','OVH API Key (optional)','password','','Only needed if you have an OVHcloud account for higher limits')+f('ovhImage','Image Model','text',s.ovhImage)+f('ovhChat','Chat Model','text',s.ovhChat);
   if(p==='arena')html='<div class="hint-box"><b>Arena.ai</b> chat + LLM Agent using <b>arena-auto</b> with promotional router credits (free key, no card at platform.arena.ai). Images use the free OVH/Pollinations chain automatically.</div>'+f('arenaKey','Arena.ai API Key','password','','Create a free key at platform.arena.ai')+f('arenaChat','Arena Chat Model','text',s.arenaChat);
-  if(p==='cloudflare')html='<div class="hint-box"><b>Free tier: 10,000 Neurons/day</b> (~170 FLUX images/day), no credit card. Create a free account at dash.cloudflare.com → Workers AI → Use REST API to copy Account ID and API Token.</div>'+f('cfAccount','Cloudflare Account ID','text')+f('cfToken','Workers AI API Token','password')+f('cfImage','Image Model','text',s.cfImage)+f('cfChat','Chat Model','text',s.cfChat);
+  if(p==='cloudflare')html='<div class="hint-box"><b>Free tier: 10,000 Neurons/day</b> (~170 FLUX.1 schnell images/day), <b>no credit card, no paid credit</b>. Create a free account at dash.cloudflare.com → Workers &amp; Pages → AI → Workers AI → "Use REST API" to copy Account ID and create a Token with Workers AI permission.</div><button class="btn sm mt" id="btn-cf-help">Open Cloudflare free dashboard ↗</button><div class="mt">'+f('cfAccount','Cloudflare Account ID','text')+f('cfToken','Workers AI API Token','password')+f('cfImage','Image Model','text',s.cfImage)+f('cfChat','Chat Model','text',s.cfChat)+'</div>';
   if(p==='demo')html='<div class="hint-box">Offline procedural artwork and demo video — works with no internet. Choose <b>Free AI (No Key)</b> for real AI images and Jarvis voice.</div>';
   if(p==='gemini')html=f('geminiKey','API Key','password','AIza…','Get a key at aistudio.google.com')+f('geminiImage','Image Model','text',s.geminiImage)+
     f('geminiVideo','Video Model (Veo)','text',s.geminiVideo)+f('geminiChat','Chat Model','text',s.geminiChat);
@@ -408,6 +408,7 @@ function renderProviderFields(){
   if(p==='opencode')html='<div class="hint-box">Text bridge: run <code>bash bridge.sh</code> in Termux inside the project folder, then set Base URL to <code>http://127.0.0.1:8787</code>. Free OVH chat is used when the bridge is offline; images use the free chain.</div>'+f('bridgeUrl','Local Bridge URL','text',s.bridgeUrl)+f('bridgeModel','OpenCode Model','text',s.bridgeModel);
   $('#provider-fields').innerHTML=html;
   $$('[data-set]',$('#provider-fields')).forEach(inp=>inp.oninput=()=>{S.settings[inp.dataset.set]=inp.value;saveSettings();updateStatus();});
+  const cfHelp=$('#btn-cf-help');if(cfHelp)cfHelp.onclick=()=>{location.href='https://dash.cloudflare.com/?to=/:account/ai/workers-ai';};
 }
 function updateStorageStats(){
   const kb=Math.round(DB.size()/1024);
@@ -444,7 +445,7 @@ function bootAgent(){
       lines.push('Offline art engine: OK ('+Math.round(u.length/1024)+' KB)');
     }catch(e){lines.push('Offline art engine: FAILED — '+e.message);}
     if(S.settings.provider!=='demo'){
-      S.ovhQuotaOut=false;
+      S.ovhCooldownUntil=0;S.freeChatCooldownUntil=0;
       try{const r=await generateImage({prompt:'a small test cube',style:'None',w:256,h:256});
         lines.push('Live image API: OK ('+r.provider+')');}
       catch(e){lines.push('Live image API: FAILED — '+e.message);}
