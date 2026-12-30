@@ -102,14 +102,15 @@ const DEFAULT_AGENTS=[
 const S={
   settings:load('settings',{}),
   slots:[null,null], mode:'text', style:'Cinematic', ratio:'1:1', customStyle:'',
-  result:null, triple:[], gen:{running:false,cancel:false,abort:null},
+  result:null, triple:[], gen:{running:false,cancel:false,abort:null,controllers:new Set()},
   history:load('history',[]), gallery:load('gallery',[]), notes:load('notes',[]),
   reminders:load('reminders',[]), agents:load('agents',DEFAULT_AGENTS),
-  chat:load('jarvis_chat',[]), jarvisMode:'Balanced', agentOutputs:[], ovhCooldownUntil:0, freeChatCooldownUntil:0, promptCache:{},
+  chat:load('jarvis_chat',[]), jarvisMode:'Balanced', agentOutputs:[], ovhCooldownUntil:0, freeChatCooldownUntil:0, arenaCooldownUntil:0, promptCache:{},
   enhance:{before:null,after:null,params:{bright:0,contrast:0,sat:0,warm:0,sharp:0,vig:0,scale:100},undo:[],redo:[],split:50}
 };
 const DEF_SETTINGS={
-  provider:'pollinations', dark:true, autoTheme:false, eye:false, tts:true, promptBoost:false,
+  provider:'arena', dark:true, autoTheme:false, eye:false, tts:true, promptBoost:false,
+  arenaAgentMode:true, arenaBase:'https://api.arena.ai/v1',
   ovhKey:'', ovhImage:'stable-diffusion-xl-base-v10', ovhChat:'Qwen3.8-27B',
   geminiKey:'', geminiImage:'gemini-2.5-flash-image', geminiVideo:'veo-3.0-generate-001', geminiChat:'gemini-2.5-flash',
   openaiKey:'', openaiImage:'gpt-image-1', openaiChat:'gpt-4o-mini',
@@ -187,16 +188,24 @@ function applyTheme(){
 }
 window.applyTheme=applyTheme;
 function updateStatus(){
-  const p=S.settings.provider, map={demo:'Offline Demo',pollinations:'Free AI (No Key)',ovh:'OVHcloud Free',arena:'Arena.ai',cloudflare:'Cloudflare AI',gemini:'Gemini',openai:'OpenAI',openrouter:'OpenRouter',custom:'Custom API',opencode:'OpenCode Bridge'};
-  $('#status-text').textContent=map[p]||p;
+  const p=S.settings.provider, map={demo:'Offline Demo',pollinations:'Free AI (No Key)',ovh:'OVHcloud Free',arena:'Arena.ai Agent',cloudflare:'Cloudflare AI',gemini:'Gemini',openai:'OpenAI',openrouter:'OpenRouter',custom:'Custom API',opencode:'OpenCode Bridge'};
+  const arenaOn=!!(S.settings.arenaKey&&S.settings.arenaKey.trim());
+  const arenaBrain=S.settings.arenaAgentMode!==false&&arenaOn;
+  $('#status-text').textContent=arenaBrain?'Arena.ai Agent ON':(map[p]||p);
   const dot=$('#status-dot');
-  const ready = p==='demo' || p==='opencode' || p==='pollinations' || p==='ovh' ||
-    (p==='arena'&&S.settings.arenaKey) || (p==='cloudflare'&&S.settings.cfAccount&&S.settings.cfToken) ||
+  const ready = arenaBrain || p==='demo' || p==='opencode' || p==='pollinations' || p==='ovh' ||
+    (p==='arena'&&arenaOn) || (p==='cloudflare'&&S.settings.cfAccount&&S.settings.cfToken) ||
     (p==='gemini'&&S.settings.geminiKey) || (p==='openai'&&S.settings.openaiKey) ||
     (p==='openrouter'&&S.settings.openrouterKey) || (p==='custom'&&S.settings.customBase);
   dot.className='dot'+(ready?'':' warn');
-  $('#result-provider').textContent=map[p]||p;
-  $('#agent-mode-pill').textContent=p==='demo'?'Local Planner':'AI Planner + Local Fallback';
+  $('#result-provider').textContent=arenaBrain?'Arena.ai Brain + Free Image AI':(map[p]||p);
+  $('#agent-mode-pill').textContent=arenaBrain?'Arena.ai Agent (arena-auto)':(p==='demo'?'Local Planner':'AI Planner + Local Fallback');
+  const hint=$('#studio-hint');
+  if(hint){
+    hint.innerHTML=arenaBrain
+      ?'<b>Arena.ai Agent is ON — it powers every feature.</b> Arena writes/polishes prompts, plans Agent missions, and chats with Jarvis. Images render via the free OVH SDXL → Pollinations chain (Arena is text-only, so it drives the image AI). The exact prompt + backend are shown under every result.'
+      :'<b>Connect Arena.ai for full Agent AI.</b> Go to <b>Settings → Arena.ai</b>, create a free key at <b>platform.arena.ai</b> (no card), paste it, and tap Test. Until then the app uses the free OVH/Pollinations chain + local planner so nothing is ever dead.';
+  }
 }
 window.updateStatus=updateStatus;
 
@@ -335,15 +344,23 @@ async function demoVideo(prompt,style,w,h,onProgress){
 }
 
 /* ---------- Provider adapters ---------- */
+function arenaBase(){return (S.settings.arenaBase||'https://api.arena.ai/v1').replace(/\/$/,'');}
+function arenaKey(){return (S.settings.arenaKey||'').trim();}
+function arenaOn(){return S.settings.arenaAgentMode!==false&&!!arenaKey();}
 async function reqJSON(url,opts={}){
-  const ctl=new AbortController(); S.gen.abort=ctl;
+  const ctl=new AbortController();
+  S.gen.controllers.add(ctl); S.gen.abort=ctl;
   const timer=setTimeout(()=>ctl.abort(),opts.timeout||120000);
   try{
+    if(S.gen.cancel)throw new Error('Cancelled');
     const r=await (window.__nativeFetch||fetch)(url,{...opts,signal:opts.signal||ctl.signal});
     const txt=await r.text();let j;try{j=JSON.parse(txt);}catch{j={raw:txt.slice(0,500)};}
-    if(!r.ok)throw new Error(j?.error?.message||j?.message||j?.raw||`HTTP ${r.status}`);
+    if(!r.ok){
+      const msg=j?.error?.message||j?.message||j?.raw||`HTTP ${r.status}`;
+      const err=new Error(msg); err.status=r.status; err.body=j; throw err;
+    }
     return j;
-  } finally {clearTimeout(timer); if(S.gen.abort===ctl)S.gen.abort=null;}
+  } finally {clearTimeout(timer); S.gen.controllers.delete(ctl); if(S.gen.abort===ctl)S.gen.abort=null;}
 }
 const STYLE_HINT={
   Cinematic:'cinematic lighting, anamorphic composition', Photorealistic:'photorealistic, natural lighting, 35mm photograph',
@@ -372,7 +389,7 @@ async function polishPrompt(fp,style){
   const key=fp+'|'+(style||'');
   if(S.promptCache[key])return S.promptCache[key];
   try{
-    const txt=await freeChatText([
+    const txt=await brainChatText([
       {role:'system',content:'You are a literal image prompt editor. Preserve the exact subject, objects, count, colors, location and action. Never invent new subjects, text, or logos. Output only the rewritten prompt in one sentence, under 55 words.'},
       {role:'user',content:'Rewrite for an AI image generator: '+fp}
     ]);
@@ -393,13 +410,14 @@ function sniffMime(b64){
   return '';
 }
 async function reqBlob(url,opts={}){
-  const ctl=new AbortController();S.gen.abort=ctl;
+  const ctl=new AbortController();S.gen.controllers.add(ctl);S.gen.abort=ctl;
   const timer=setTimeout(()=>ctl.abort(),opts.timeout||120000);
   try{
+    if(S.gen.cancel)throw new Error('Cancelled');
     const r=await (window.__nativeFetch||fetch)(url,{...opts,signal:opts.signal||ctl.signal});
     if(!r.ok){let txt='';try{txt=await r.text();}catch{}
       let msg=txt;try{const j=JSON.parse(txt);msg=j?.error?.message||j?.message||j?.error?.code||txt;}catch{}
-      throw new Error(msg||`HTTP ${r.status}`);}
+      const err=new Error(msg||`HTTP ${r.status}`); err.status=r.status; throw err;}
     const blob=await r.blob();
     let dataUrl=await new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=rej;f.readAsDataURL(blob);});
     const comma=dataUrl.indexOf(',');
@@ -414,7 +432,7 @@ async function reqBlob(url,opts={}){
       if(j.error||j.status>=400)throw new Error(j.error?.message||j.message||j.error?.code||'Image service error');
     }catch(e){if(e instanceof Error&&!/JSON|atob|InvalidCharacterError/i.test(e.message))throw e;}
     return dataUrl;
-  } finally {clearTimeout(timer);if(S.gen.abort===ctl)S.gen.abort=null;}
+  } finally {clearTimeout(timer);S.gen.controllers.delete(ctl);if(S.gen.abort===ctl)S.gen.abort=null;}
 }
 const OVH_BASE='https://oai.endpoints.kepler.ai.cloud.ovh.net/v1';
 async function ovhRequest(path,body){
@@ -434,13 +452,13 @@ async function pollinationsImage(fp,w,h,idx=0){
   const W=Math.min(768,Math.max(256,Math.round(w||768))),H=Math.min(768,Math.max(256,Math.round(h||768)));
   const seed=(hashStr(fp)+idx*7919+Math.floor(Math.random()*9999999))>>>0;
   const neg='blurry, low quality, distorted anatomy, extra objects, text, watermark, logo';
-  const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(fp.slice(0,900))}?width=${W}&height=${H}&seed=${seed}&enhance=false&quality=high&negative_prompt=${encodeURIComponent(neg)}&nologo=true`;
+  const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(fp.slice(0,900))}?width=${W}&height=${H}&seed=${seed}&enhance=false&quality=high&negative_prompt=${encodeURIComponent(neg)}&nologo=true&referrer=banana-studio-x`;
   let last;
-  for(let attempt=0;attempt<2;attempt++){
+  for(let attempt=0;attempt<3;attempt++){
     try{
       const dataUrl=await reqBlob(url,{method:'GET',timeout:90000});
       return {dataUrl,provider:'Pollinations Free',model:'sana'};
-    }catch(e){last=e;if(attempt===0)await sleep(6000);}
+    }catch(e){last=e;if(S.gen.cancel)throw e;if(attempt<2)await sleep(attempt===0?6000:15000);}
   }
   throw new Error(`Pollinations Free: ${last?.message||'busy'}`);
 }
@@ -468,21 +486,69 @@ async function freeChatText(body){
     throw e;
   }
 }
+async function arenaChatText(body){
+  if(!arenaKey())throw new Error('Arena.ai API key missing. Create a free key at platform.arena.ai (Keys page, no card), then paste it in Settings.');
+  if(Date.now()<S.arenaCooldownUntil)throw new Error('Arena.ai rate limit — wait a few seconds and retry.');
+  let last;
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const j=await reqJSON(arenaBase()+'/chat/completions',
+        {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+arenaKey()},
+         body:JSON.stringify({model:S.settings.arenaChat||'arena-auto',messages:body,max_tokens:1200,temperature:.6}),timeout:90000});
+      const txt=contentOf(j.choices?.[0]?.message)||j.choices?.[0]?.text||'';
+      if(txt)return txt;
+      throw new Error('Arena.ai returned empty reply');
+    }catch(e){
+      last=e;
+      if(e?.status===429||/429|rate limit/i.test(String(e?.message||e))){S.arenaCooldownUntil=Date.now()+20000;if(attempt===0){await sleep(4000);continue;}}
+      if(e?.status===401)throw new Error('Arena.ai rejected the key (401). Check the key in Settings → Arena.ai.');
+      if(e?.status===403)throw new Error('Arena.ai blocked this model for your key (403). Try arena-auto or pick another model from Settings.');
+      break;
+    }
+  }
+  throw last||new Error('Arena.ai chat failed');
+}
+async function brainChatText(body){
+  // Arena is the brain for ALL features when connected; otherwise free OVH chat.
+  if(arenaOn()){
+    try{return await arenaChatText(body);}
+    catch(e){console.warn('Arena brain failed, falling back to free chat:',e?.message);}
+  }
+  return await freeChatText(body);
+}
+window.arenaChatText=arenaChatText; window.brainChatText=brainChatText;
+async function arenaListModels(){
+  if(!arenaKey())throw new Error('Paste your Arena.ai key first.');
+  const j=await reqJSON(arenaBase()+'/models',{method:'GET',headers:{Authorization:'Bearer '+arenaKey()},timeout:30000});
+  return (j.data||[]).map(m=>m.id).filter(Boolean);
+}
+window.arenaListModels=arenaListModels;
 async function chatText(messages,opts={}){
   const s=S.settings, p=s.provider;
   const sys=opts.system||'You are a helpful, concise AI creative assistant.';
   const body=[{role:'system',content:sys},...messages];
-  if(p==='demo')throw new Error('Demo mode is offline. Choose Free AI (No Key) for live chat, or use the local Agent planner.');
-  if(p==='pollinations'||p==='ovh'||p==='opencode'){
+  if(p==='demo'&&!arenaOn())throw new Error('Demo mode is offline. Choose Arena.ai or Free AI for live chat, or use the local Agent planner.');
+  // Arena brain powers every feature when connected (Studio polish, Agent, Jarvis, Improve).
+  if(arenaOn()){
+    try{return await arenaChatText(body);}
+    catch(e){
+      if(p==='arena')throw e;
+      try{return await freeChatText(body);}
+      catch(e2){throw new Error('Arena.ai + free chat both busy ('+String(e?.message||e).slice(0,80)+'). Local Agent planner still works.');}
+    }
+  }
+  if(p==='arena')throw new Error('Arena.ai API key missing. Create a free key at platform.arena.ai (Keys page, no card), then paste it in Settings → Arena.ai.');
+  if(p==='pollinations'||p==='ovh'){
     try{return await freeChatText(body);}
     catch(e){throw new Error('Free AI chat temporarily unavailable ('+(e?.message||'rate limit')+'). Local Agent planner still works.');}
   }
-  if(p==='arena'){
-    if(!s.arenaKey)throw new Error('Arena.ai API key missing. Create a free key at platform.arena.ai (router credits need no card).');
-    const j=await reqJSON('https://api.arena.ai/v1/chat/completions',
-      {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+s.arenaKey.trim()},
-       body:JSON.stringify({model:s.arenaChat||'arena-auto',messages:body})});
-    return j.choices?.[0]?.message?.content||'';
+  if(p==='opencode'){
+    try{
+      const last=[...messages].reverse().find(m=>m.role==='user')?.content||'';
+      const j=await reqJSON(s.bridgeUrl.replace(/\/$/,'')+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({message:last,system:sys,model:s.bridgeModel,history:messages.filter(m=>m.role!=='system')})});
+      return j.reply||j.text||'';
+    }catch(e){try{return await freeChatText(body);}catch{throw new Error('OpenCode bridge offline and free chat busy. Start bridge.sh or connect Arena.ai.');}}
   }
   if(p==='cloudflare'){
     const j=await cloudflareRun(s.cfChat||'@cf/google/gemma-4-26b-a4b-it',{messages:body});
@@ -494,12 +560,6 @@ async function chatText(messages,opts={}){
     const j=await reqJSON(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.geminiChat)}:generateContent?key=${encodeURIComponent(s.geminiKey)}`,
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents})});
     return j.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('')||'';
-  }
-  if(p==='opencode'){
-    const last=[...messages].reverse().find(m=>m.role==='user')?.content||'';
-    const j=await reqJSON(s.bridgeUrl.replace(/\/$/,'')+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({message:last,system:sys,model:s.bridgeModel,history:messages.filter(m=>m.role!=='system')})});
-    return j.reply||j.text||'';
   }
   const cfg = p==='openai' ? {base:'https://api.openai.com/v1',key:s.openaiKey,model:s.openaiChat}
     : p==='openrouter' ? {base:'https://openrouter.ai/api/v1',key:s.openrouterKey,model:s.openrouterChat}
@@ -515,15 +575,16 @@ window.chatText=chatText;
 
 async function freeImageChain(fp,opts){
   const tries=[];
+  const brain=arenaOn()?'Arena.ai Brain + ':'';
   const chain=Date.now()<S.ovhCooldownUntil?['pollinations','demo']:['ovh','pollinations','demo'];
   for(const k of chain){
     if(S.gen.cancel)throw new Error('Cancelled');
     try{
-      opts.onProgress?.(k==='demo'?75:20,'Creating with '+k+'…');
-      if(k==='ovh')return await ovhImage(fp,opts.w,opts.h,opts.index||0);
-      if(k==='pollinations')return await pollinationsImage(fp,opts.w,opts.h,opts.index||0);
+      opts.onProgress?.(k==='demo'?75:20,(brain?'Arena thinking… then rendering with ':'Creating with ')+k+'…');
+      if(k==='ovh'){const r=await ovhImage(fp,opts.w,opts.h,opts.index||0);return {...r,provider:brain+r.provider};}
+      if(k==='pollinations'){const r=await pollinationsImage(fp,opts.w,opts.h,opts.index||0);return {...r,provider:brain+r.provider};}
       const dataUrl=await demoArt(fp,opts.style,opts.w,opts.h,opts.index||0);
-      return {dataUrl,provider:'Offline Fallback',model:'procedural'};
+      return {dataUrl,provider:brain+'Offline Fallback',model:'procedural'};
     }catch(e){
       const m=String(e?.message||e);
       if(k==='ovh'&&/429|rate limit|quota|year/i.test(m))S.ovhCooldownUntil=Date.now()+300000;
@@ -632,7 +693,20 @@ function initStudio(){
   $('#batch-count').addEventListener('input',e=>{$('#batch-val').textContent=e.target.value;});
   $('#creativity').addEventListener('input',e=>{$('#creativity-val').textContent=e.target.value+'%';});
   $('#btn-clear-prompt').onclick=()=>{$('#prompt').value='';$('#prompt-count').textContent='0 chars';};
-  $('#btn-random-prompt').onclick=()=>{const list=curatedPrompts.map(c=>c.prompt);$('#prompt').value=list[Math.floor(Math.random()*list.length)];$('#prompt-count').textContent=$('#prompt').value.length+' chars';};
+  $('#btn-random-prompt').onclick=async()=>{
+    toast(arenaOn()?'Arena is inventing a prompt…':'Picking a curated prompt…');
+    if(arenaOn()){
+      try{
+        const txt=await arenaChatText([
+          {role:'system',content:'You invent vivid image prompts. Reply with ONLY the prompt, one sentence, max 45 words. No quotes, no preamble.'},
+          {role:'user',content:'Invent a surprising, beautiful image prompt in style: '+selectedStyle}
+        ]);
+        const clean=String(txt||'').replace(/^[\"'`]+|[\"'`]+$/g,'').trim().split('\n')[0];
+        if(clean.length>15){$('#prompt').value=clean;$('#prompt-count').textContent=clean.length+' chars';toast('Arena prompt ready','good');return;}
+      }catch(e){console.warn('Surprise via Arena failed:',e?.message);}
+    }
+    const list=curatedPrompts.map(c=>c.prompt);$('#prompt').value=list[Math.floor(Math.random()*list.length)];$('#prompt-count').textContent=$('#prompt').value.length+' chars';
+  };
   $('#set-prompt-boost').checked=!!S.settings.promptBoost;
   $('#set-prompt-boost').onchange=e=>{S.settings.promptBoost=e.target.checked;saveSettings();toast(S.settings.promptBoost?'Auto Polish ON':'Using your exact words');};
   $('#btn-ai-prompt').onclick=async()=>{
@@ -656,7 +730,7 @@ function initStudio(){
   });
   document.addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(x=>x.type.startsWith('image/'));if(f&&$('#tab-studio').classList.contains('active'))readSlot(S.slots[0]?1:0,f);});
   $('#btn-generate').onclick=()=>runGeneration();
-  $('#btn-stop').onclick=()=>{S.gen.cancel=true;S.gen.abort?.abort();toast('Stopping…');};
+  $('#btn-stop').onclick=()=>{S.gen.cancel=true;S.gen.controllers.forEach(c=>{try{c.abort();}catch{}});S.gen.abort?.abort();toast('Stopping…');};
   // stage actions
   $('#btn-download').onclick=()=>{if(!S.result)return;
     if(S.triple.length>1)S.triple.forEach((u,i)=>download(u,`banana-${Date.now()}-${i+1}.${S.result.type==='video'?'webm':'png'}`));
@@ -670,7 +744,20 @@ function initStudio(){
   };
   $('#btn-use-1').onclick=()=>{if(S.result?.type==='image'){setSlot(0,S.result.dataUrl);toast('Loaded into Slot 1');}};
   $('#btn-use-2').onclick=()=>{if(S.result?.type==='image'){setSlot(1,S.result.dataUrl);toast('Loaded into Slot 2');}};
-  $('#btn-run-agent-on').onclick=()=>{switchTab('agent');$('#agent-goal').value=`Improve this image with the enhancer and save it to my gallery: ${$('#prompt').value||'my current studio result'}`;};
+  $('#btn-run-agent-on').onclick=async()=>{
+    const cur=$('#prompt').value.trim()||S.result?.prompt||'';
+    if(!cur)return toast('Generate or write a prompt first','bad');
+    if(!arenaOn()){switchTab('agent');$('#agent-goal').value=`Improve this image with the enhancer and save it to my gallery: ${cur}`;toast('Connect Arena.ai in Settings for one-tap AI Improve — opened Agent instead');return;}
+    toast('Arena is improving this…');
+    try{
+      const txt=await arenaChatText([
+        {role:'system',content:'You are a prompt engineer. Reply with ONLY the improved image prompt, one sentence, max 55 words. Keep the same subject.'},
+        {role:'user',content:'Improve this image prompt: '+cur}
+      ]);
+      const clean=String(txt||'').replace(/^[\"'`]+|[\"'`]+$/g,'').trim().split('\n')[0];
+      if(clean.length>15){$('#prompt').value=clean;$('#prompt-count').textContent=clean.length+' chars';toast('Prompt improved by Arena — tap Generate','good');}
+    }catch(e){toast(e.message,'bad');}
+  };
 }
 function readSlot(i,file){
   if(!file||!file.type.startsWith('image/'))return;

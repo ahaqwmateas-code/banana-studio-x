@@ -396,7 +396,12 @@ function renderProviderFields(){
   let html='';
   if(p==='pollinations')html='<div class="hint-box"><b>No key, no signup, no credit card.</b> Uses your exact prompt (no hidden rewriting), tries OVHcloud free SDXL 1024px first, then Pollinations Free (1 image / 45 sec), then offline art so it never fails. Enable <b>Auto Polish</b> in Studio to let free AI refine your prompt, or tap <b>AI Polish Prompt</b> manually. For 100+ high-quality images/day with no paid credit, choose <b>Cloudflare AI</b> below (free account, no card).</div>'+f('ovhChat','Free Chat / Polish Model','text',s.ovhChat);
   if(p==='ovh')html='<div class="hint-box"><b>OVHcloud AI Endpoints</b> — free public SDXL image + Qwen chat, no key required. Free anonymous quota is limited, so the app automatically falls back to Pollinations Free and offline art when the quota is used.</div>'+f('ovhKey','OVH API Key (optional)','password','','Only needed if you have an OVHcloud account for higher limits')+f('ovhImage','Image Model','text',s.ovhImage)+f('ovhChat','Chat Model','text',s.ovhChat);
-  if(p==='arena')html='<div class="hint-box"><b>Arena.ai</b> chat + LLM Agent using <b>arena-auto</b> with promotional router credits (free key, no card at platform.arena.ai). Images use the free OVH/Pollinations chain automatically.</div>'+f('arenaKey','Arena.ai API Key','password','','Create a free key at platform.arena.ai')+f('arenaChat','Arena Chat Model','text',s.arenaChat);
+  if(p==='arena')html='<div class="hint-box"><b>Arena.ai is the Agent Brain for ALL features</b> — Studio polish, Surprise Me, Agent planning, Jarvis chat, Improve This, and AI Enhance. Arena is text-only, so images render via the free OVH SDXL → Pollinations chain automatically (labelled "Arena.ai Brain + …" under every result).<br><br><b>Connect in 30 seconds:</b> 1) Open <b>platform.arena.ai</b> → <b>Keys</b> → Create key (free, no card). 2) Paste it below. 3) Tap <b>Test Arena</b>.</div>'
+    +'<div class="row wrap mt"><button class="btn sm primary" id="btn-arena-open">Open platform.arena.ai ↗</button><button class="btn sm" id="btn-arena-models">Fetch Models</button><button class="btn sm" id="btn-arena-test">Test Arena</button></div><div class="tiny muted mt" id="arena-result"></div>'
+    +f('arenaKey','Arena.ai API Key','password','','Paste your free key from platform.arena.ai — stored only in this app')
+    +f('arenaChat','Arena Chat Model','text',s.arenaChat,'arena-auto picks the best model for you; or paste a direct model id from Fetch Models')
+    +f('arenaBase','Arena Base URL','text',s.arenaBase||'https://api.arena.ai/v1')
+    +'<label class="switch mt"><input type="checkbox" id="set-arena-brain" '+(s.arenaAgentMode!==false?'checked':'')+'> Arena powers ALL features (Studio, Agent, Jarvis, Enhance)</label>';
   if(p==='cloudflare')html='<div class="hint-box"><b>Free tier: 10,000 Neurons/day</b> (~170 FLUX.1 schnell images/day), <b>no credit card, no paid credit</b>. Create a free account at dash.cloudflare.com → Workers &amp; Pages → AI → Workers AI → "Use REST API" to copy Account ID and create a Token with Workers AI permission.</div><button class="btn sm mt" id="btn-cf-help">Open Cloudflare free dashboard ↗</button><div class="mt">'+f('cfAccount','Cloudflare Account ID','text')+f('cfToken','Workers AI API Token','password')+f('cfImage','Image Model','text',s.cfImage)+f('cfChat','Chat Model','text',s.cfChat)+'</div>';
   if(p==='demo')html='<div class="hint-box">Offline procedural artwork and demo video — works with no internet. Choose <b>Free AI (No Key)</b> for real AI images and Jarvis voice.</div>';
   if(p==='gemini')html=f('geminiKey','API Key','password','AIza…','Get a key at aistudio.google.com')+f('geminiImage','Image Model','text',s.geminiImage)+
@@ -409,6 +414,10 @@ function renderProviderFields(){
   $('#provider-fields').innerHTML=html;
   $$('[data-set]',$('#provider-fields')).forEach(inp=>inp.oninput=()=>{S.settings[inp.dataset.set]=inp.value;saveSettings();updateStatus();});
   const cfHelp=$('#btn-cf-help');if(cfHelp)cfHelp.onclick=()=>{location.href='https://dash.cloudflare.com/?to=/:account/ai/workers-ai';};
+  const arenaOpen=$('#btn-arena-open');if(arenaOpen)arenaOpen.onclick=()=>{location.href='https://platform.arena.ai/keys';};
+  const arenaBrain=$('#set-arena-brain');if(arenaBrain)arenaBrain.onchange=e=>{S.settings.arenaAgentMode=e.target.checked;saveSettings();updateStatus();toast(S.settings.arenaAgentMode?'Arena Agent ON for all features':'Arena brain off — using free chat only');};
+  const arenaModels=$('#btn-arena-models');if(arenaModels)arenaModels.onclick=async()=>{const out=$('#arena-result');out.textContent='Fetching models…';try{const ids=await arenaListModels();out.textContent='Found '+ids.length+' model(s): '+ids.slice(0,12).join(', ')+(ids.length>12?' …':'')+'. Tip: arena-auto is best for Agent/Jarvis.';}catch(e){out.textContent='Failed: '+e.message;}};
+  const arenaTest=$('#btn-arena-test');if(arenaTest)arenaTest.onclick=async()=>{const out=$('#arena-result');out.textContent='Testing Arena chat…';try{const r=await arenaChatText([{role:'user',content:'Reply with exactly: ARENA OK'}]);out.textContent='Arena connected ✓ Reply: '+String(r).replace(/\s+/g,' ').slice(0,80);}catch(e){out.textContent='Arena failed: '+e.message;}};
 }
 function updateStorageStats(){
   const kb=Math.round(DB.size()/1024);
@@ -481,7 +490,7 @@ function bootAgent(){
   $('#note-input').addEventListener('keydown',e=>{if(e.key==='Enter')$('#btn-add-note').click();});
   $('#btn-add-rem').onclick=()=>{if(addReminder($('#rem-text').value,$('#rem-min').value)){$('#rem-text').value='';toast('Reminder set','good');}};
   $('#btn-agent-run').onclick=runAgent;
-  $('#btn-agent-stop').onclick=()=>{S.gen.cancel=true;S.gen.abort?.abort();};
+  $('#btn-agent-stop').onclick=()=>{S.gen.cancel=true;S.gen.controllers.forEach(c=>{try{c.abort();}catch{}});S.gen.abort?.abort();};
   $('#agent-engine').onclick=e=>{const b=e.target.closest('[data-engine]');if(!b)return;$$('#agent-engine button').forEach(x=>x.classList.toggle('active',x===b));};
   $('#agent-templates').onclick=e=>{const b=e.target.closest('[data-goal]');if(!b)return;$('#agent-goal').value=b.dataset.goal;runAgent();};
   renderNotes();renderReminders();
@@ -501,6 +510,25 @@ function bootAgent(){
     if(!n)return toast('Enter a name','bad');S.agents.push({id:uid(),name:n,role:r||'Custom assistant',on:true});save('agents',S.agents);
     $('#new-agent-name').value='';$('#new-agent-role').value='';renderAgents();toast('Agent added','good');};
 
+  // AI Enhance via Arena brain: suggests best preset + sliders from prompt/style
+  const arenaEnh=$('#btn-enh-arena');if(arenaEnh)arenaEnh.onclick=async()=>{
+    if(!S.enhance.before)return toast('Load an image first','bad');
+    if(!arenaOn())return toast('Connect Arena.ai in Settings first (or use manual sliders)','bad');
+    toast('Arena is analysing…');
+    try{
+      const txt=await arenaChatText([
+        {role:'system',content:'You are an image enhancement expert. Reply with ONLY JSON: {"preset":"auto|portrait|landscape|product|cinematic|action","bright":0,"contrast":0,"sat":0,"warm":0,"sharp":0,"vig":0,"scale":100}. Values: bright/contrast/sat/warm -50..60, sharp/vig 0..80, scale 100/150/200/300.'},
+        {role:'user',content:'Suggest enhance settings for this image. Prompt: '+($('#prompt').value||S.result?.prompt||'general photo')+' Style: '+selectedStyle}
+      ]);
+      const m=/\{[\s\S]*\}/.exec(txt||'');
+      if(!m)throw new Error('Arena did not return settings');
+      const j=JSON.parse(m[0]);
+      const preset=j.preset&&ENH_PRESETS[j.preset]?j.preset:'auto';
+      S.enhance.params={...ENH_PRESETS[preset],bright:+j.bright||0,contrast:+j.contrast||0,sat:+j.sat||0,warm:+j.warm||0,sharp:+j.sharp||0,vig:+j.vig||0,scale:+j.scale||100};
+      syncEnhUI();await processEnhance();
+      toast('Arena enhance applied ('+preset+')','good');
+    }catch(e){toast(e.message,'bad');}
+  };
   // Optional PWA service worker registration
   if(!window.AndroidBridge&&'serviceWorker' in navigator&&location.protocol.startsWith('http')){
     navigator.serviceWorker.register('sw.js').catch(()=>{});
