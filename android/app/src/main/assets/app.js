@@ -111,7 +111,7 @@ const S={
 const DEF_SETTINGS={
   provider:'arena', dark:true, autoTheme:false, eye:false, tts:true, promptBoost:false,
   arenaAgentMode:true, arenaBase:'https://api.arena.ai/v1',
-  ovhKey:'', ovhImage:'stable-diffusion-xl-base-v10', ovhChat:'Olala-v1.0-mini-7A1B',
+  ovhKey:'', ovhImage:'stable-diffusion-xl-base-v10', ovhChat:'Olala-v1.0-mini-7A1B', hordeKey:'0000000000',
   geminiKey:'', geminiImage:'gemini-2.5-flash-image', geminiVideo:'veo-3.0-generate-001', geminiChat:'gemini-2.5-flash',
   openaiKey:'', openaiImage:'gpt-image-1', openaiChat:'gpt-4o-mini',
   openrouterKey:'', openrouterImage:'', openrouterChat:'openai/gpt-4o-mini',
@@ -460,11 +460,77 @@ async function ovhRequest(path,body,attempt=0){
 let optsProgress=null;
 async function ovhImage(fp,w,h,idx=0){
   const s=S.settings;
-  const j=await ovhRequest('/images/generations',{model:s.ovhImage||'stable-diffusion-xl-base-v10',prompt:fp,n:1});
+  const j=await ovhRequest('/images/generations',{model:s.ovhImage||'stable-diffusion-xl-base-v10',prompt:fp,n:1,size:'1024x1024'});
   const d=j.data?.[0];
   const u=d?.b64_json?b64ToDataUrl(d.b64_json,'image/png'):d?.url;
   if(!u)throw new Error(j.message||j.error?.message||'OVHcloud returned no image');
   return {dataUrl:u,provider:'OVHcloud Free SDXL',model:s.ovhImage||'stable-diffusion-xl-base-v10'};
+}
+async function ovhDedicatedImage(fp,w,h,idx=0){
+  const s=S.settings, hd={'Content-Type':'application/json',Accept:'application/octet-stream'};
+  if((s.ovhKey||'').trim())hd.Authorization='Bearer '+s.ovhKey.trim();
+  const url='https://stable-diffusion-xl.endpoints.kepler.ai.cloud.ovh.net/api/text2image';
+  const wait=Math.max(0,(S.ovhNext['dedicated-sdxl']||0)-Date.now());
+  if(wait>0){optsProgress?.(30,'OVH SDXL rate limit — waiting '+Math.ceil(wait/1000)+'s…');await sleep(wait);}
+  S.ovhNext['dedicated-sdxl']=Date.now()+(s.ovhKey?1000:31500);
+  try{
+    const dataUrl=await reqBlob(url,{method:'POST',headers:hd,body:JSON.stringify({
+      prompt:fp,negative_prompt:'blurry, low quality, distorted anatomy, extra objects, text, watermark, logo'
+    }),timeout:90000});
+    return {dataUrl,provider:'OVHcloud Dedicated SDXL',model:'stable-diffusion-xl-base-1.0'};
+  }catch(e){
+    if((e?.status===429||/429|rate limit/i.test(String(e?.message||e)))&&!S.gen.cancel){
+      const delay=22000;optsProgress?.(35,'OVH SDXL busy — retrying in '+Math.ceil(delay/1000)+'s…');
+      await sleep(delay);S.ovhNext['dedicated-sdxl']=Date.now()+31500;
+      const dataUrl=await reqBlob(url,{method:'POST',headers:hd,body:JSON.stringify({prompt:fp}),timeout:90000});
+      return {dataUrl,provider:'OVHcloud Dedicated SDXL',model:'stable-diffusion-xl-base-1.0'};
+    }
+    throw e;
+  }
+}
+const HORDE_BASE='https://aihorde.net/api/v2';
+function hordeHeaders(){
+  return {'Content-Type':'application/json','apikey':(S.settings.hordeKey||'0000000000'),
+    'Client-Agent':'BananaStudioX:2.0:android','User-Agent':'Mozilla/5.0 (Linux; Android) BananaStudioX/2.0'};
+}
+async function hordeImage(fp,w,h,idx=0,onProgress){
+  // AI Horde anonymous tier allows up to 580x580; keep aspect ratio in multiples of 64
+  const scale=Math.min(1,512/Math.max(w||512,h||512));
+  const W=Math.max(128,Math.min(512,Math.round((w||512)*scale/64)*64));
+  const H=Math.max(128,Math.min(512,Math.round((h||512)*scale/64)*64));
+  const seed=String((hashStr(fp)+idx*7919+Math.floor(Math.random()*99999999))>>>0);
+  const hdr=hordeHeaders();
+  const j=await reqJSON(HORDE_BASE+'/generate/async',{method:'POST',headers:hdr,body:JSON.stringify({
+    prompt:fp,params:{width:W,height:H,steps:22,cfg_scale:7,n:1,seed},nsfw:false,censor_nsfw:true,r2:false,slow_workers:false
+  }),timeout:45000});
+  const id=j?.id;
+  if(!id)throw new Error(j?.message||j?.error||'AI Horde did not return a job id');
+  const deadline=Date.now()+150000;
+  try{
+    let done=false;
+    while(Date.now()<deadline){
+      if(S.gen.cancel)throw new Error('Cancelled');
+      const chk=await reqJSON(HORDE_BASE+'/generate/check/'+encodeURIComponent(id),{method:'GET',headers:hdr,timeout:30000});
+      if(chk.done){done=true;break;}
+      onProgress?.(35+Math.min(40,Math.round((chk.wait_time||30)*0.5)),'AI Horde: '+(chk.processing?40:Math.round(chk.queue_position||0))+' in queue, ~'+Math.round(chk.wait_time||30)+'s…');
+      await sleep(4000);
+    }
+    if(!done)throw new Error('AI Horde queue timed out');
+    const st=await reqJSON(HORDE_BASE+'/generate/status/'+encodeURIComponent(id),{method:'GET',headers:hdr,timeout:30000});
+    const g=st?.generations?.[0];
+    if(!g||g.censored)throw new Error('AI Horde result was censored or empty');
+    const img=g.img;
+    let dataUrl;
+    if(/^data:image\//.test(img||''))dataUrl=img;
+    else if(/^https?:\/\//.test(img||''))dataUrl=await reqBlob(img,{method:'GET',timeout:60000});
+    else dataUrl=b64ToDataUrl(img,'image/webp');
+    return {dataUrl,provider:'AI Horde Free',model:g.model||'stable diffusion'};
+  }catch(e){
+    if(S.gen.cancel||/censored|timed out/i.test(String(e?.message||e))){
+      try{await reqJSON(HORDE_BASE+'/generate/status/'+encodeURIComponent(id),{method:'DELETE',headers:hdr,timeout:10000});}catch{}
+    }
+    throw e;
+  }
 }
 async function pollinationsImage(fp,w,h,idx=0,onProgress){
   const W=Math.min(768,Math.max(256,Math.round(w||768))),H=Math.min(768,Math.max(256,Math.round(h||768)));
@@ -609,23 +675,39 @@ window.chatText=chatText;
 async function freeImageChain(fp,opts){
   const tries=[];
   const brain=arenaOn()?'Arena.ai Brain + ':'';
-  const chain=Date.now()<S.ovhCooldownUntil?['pollinations','demo']:['ovh','pollinations','demo'];
+  const ovhOk=Date.now()>=S.ovhCooldownUntil;
+  const chain=[...(ovhOk?['ovh','ovh_dedicated']:[]),'pollinations','horde'];
   for(const k of chain){
     if(S.gen.cancel)throw new Error('Cancelled');
     try{
-      opts.onProgress?.(k==='demo'?75:20,(brain?'Arena thinking… then rendering with ':'Creating with ')+k+'…');
-      if(k==='ovh'){optsProgress=opts.onProgress;let r;try{r=await ovhImage(fp,opts.w,opts.h,opts.index||0);}finally{optsProgress=null;}return {...r,provider:brain+r.provider};}
-      if(k==='pollinations'){const r=await pollinationsImage(fp,opts.w,opts.h,opts.index||0,opts.onProgress);return {...r,provider:brain+r.provider};}
-      const dataUrl=await demoArt(fp,opts.style,opts.w,opts.h,opts.index||0);
-      return {dataUrl,provider:brain+'Offline Fallback',model:'procedural'};
+      opts.onProgress?.(15+(chain.indexOf(k)/chain.length)*35,(brain?'Arena prompt ready · ':'')+'Rendering with '+k.replace('_',' ')+'…');
+      let r;
+      if(k==='ovh'){optsProgress=opts.onProgress;try{r=await ovhImage(fp,opts.w,opts.h,opts.index||0);}finally{optsProgress=null;}}
+      else if(k==='ovh_dedicated'){optsProgress=opts.onProgress;try{r=await ovhDedicatedImage(fp,opts.w,opts.h,opts.index||0);}finally{optsProgress=null;}}
+      else if(k==='pollinations')r=await pollinationsImage(fp,opts.w,opts.h,opts.index||0,opts.onProgress);
+      else r=await hordeImage(fp,opts.w,opts.h,opts.index||0,opts.onProgress);
+      return {...r,provider:brain+r.provider};
     }catch(e){
       const m=String(e?.message||e);
-      if(k==='ovh'&&/429|rate limit|quota|year/i.test(m))S.ovhCooldownUntil=Date.now()+45000;
-      tries.push(k+': '+m.slice(0,120));
+      if((k==='ovh'||k==='ovh_dedicated')&&/429|rate limit|quota/i.test(m))S.ovhCooldownUntil=Date.now()+45000;
+      tries.push(k+': '+m.slice(0,100));
+      console.warn('Image backend '+k+' failed:',e);
     }
   }
-  throw new Error('All free image backends busy: '+tries.join(' | '));
+  throw new Error('No AI image backend succeeded ('+tries.join(' | ')+'). Retry or check your connection.');
 }
+window.probeFreeBackends=async function(){
+  const fp='a small red ceramic mug on a white table, studio photo';
+  const list=[['OVH SDXL',()=>ovhImage(fp,256,256,0)],['OVH Dedicated',()=>ovhDedicatedImage(fp,256,256,0)],
+    ['Pollinations',()=>pollinationsImage(fp,256,256,0)],['AI Horde',()=>hordeImage(fp,256,256,0)]];
+  const out=[];
+  for(const [name,fn] of list){
+    if(S.gen.cancel)break;
+    try{const r=await fn();out.push(name+': OK ('+r.model+')');}
+    catch(e){out.push(name+': '+String(e?.message||e).slice(0,90));}
+  }
+  return out;
+};
 async function generateImage(opts){
   const s=S.settings, p=s.provider;
   let fp=fullPrompt(opts.prompt,opts.style,opts.w,opts.h);

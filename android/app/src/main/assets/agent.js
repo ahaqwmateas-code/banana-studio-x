@@ -396,8 +396,8 @@ function renderProviderFields(){
   const f=(key,label,type='text',ph='',hint='')=>`<div class="field"><label class="label">${label}</label>
     <input type="${type}" data-set="${key}" value="${esc(s[key]||'')}" placeholder="${esc(ph)}">${hint?`<div class="tiny muted mt" style="margin-top:3px">${hint}</div>`:''}</div>`;
   let html='';
-  if(p==='pollinations')html='<div class="hint-box"><b>No key, no signup, no credit card.</b> Uses your exact prompt (no hidden rewriting), tries OVHcloud free SDXL 1024px first, then Pollinations Free (1 image / 45 sec — app waits automatically), then offline art so it never fails. Free chat uses OVH Olala-v1.0-mini-7A1B. Enable <b>Auto Polish</b> in Studio to let free AI refine your prompt, or tap <b>AI Polish Prompt</b> manually. For 100+ high-quality images/day with no paid credit, choose <b>Cloudflare AI</b> below (free account, no card).</div>'+f('ovhChat','Free Chat / Polish Model','text',s.ovhChat);
-  if(p==='ovh')html='<div class="hint-box"><b>OVHcloud AI Endpoints</b> — free public SDXL image + Olala-v1.0-mini-7A1B free chat, no key required. Anonymous quota is 2 req/min per model, so the app paces calls and falls back to Pollinations Free when needed.</div>'+f('ovhKey','OVH API Key (optional)','password','','Only needed if you have an OVHcloud account for higher limits')+f('ovhImage','Image Model','text',s.ovhImage)+f('ovhChat','Chat Model','text',s.ovhChat);
+  if(p==='pollinations')html='<div class="hint-box"><b>No key, no signup, no credit card.</b> Uses your exact prompt (no hidden rewriting), tries OVHcloud SDXL (unified + dedicated) first, then Pollinations Free and AI Horde (anonymous, no key). Real AI images only — no fake offline art pretending to match your prompt. Free chat uses OVH Olala-v1.0-mini-7A1B. Enable <b>Auto Polish</b> in Studio to let free AI refine your prompt, or tap <b>AI Polish Prompt</b> manually. For 100+ high-quality images/day with no paid credit, choose <b>Cloudflare AI</b> below (free account, no card).</div>'+f('ovhChat','Free Chat / Polish Model','text',s.ovhChat);
+  if(p==='ovh')html='<div class="hint-box"><b>OVHcloud AI Endpoints</b> — free public SDXL image + Olala-v1.0-mini-7A1B free chat, no key required. Anonymous quota is 2 req/min per model, so the app paces calls and falls back to the OVH dedicated SDXL route, Pollinations Free, and AI Horde when needed.</div>'+f('ovhKey','OVH API Key (optional)','password','','Only needed if you have an OVHcloud account for higher limits')+f('ovhImage','Image Model','text',s.ovhImage)+f('ovhChat','Chat Model','text',s.ovhChat);
   if(p==='arena')html='<div class="hint-box"><b>Arena.ai is the Agent Brain for ALL features</b> — Studio polish, Surprise Me, Agent planning, Jarvis chat, Improve This, and AI Enhance. Arena is text-only, so images render via the free OVH SDXL → Pollinations chain automatically (labelled "Arena.ai Brain + …" under every result).<br><br><b>Connect in 30 seconds:</b> 1) Open <b>platform.arena.ai</b> → <b>Keys</b> → Create key (free, no card). 2) Paste it below. 3) Tap <b>Test Arena</b>.</div>'
     +'<div class="row wrap mt"><button class="btn sm primary" id="btn-arena-open">Open platform.arena.ai ↗</button><button class="btn sm" id="btn-arena-models">Fetch Models</button><button class="btn sm" id="btn-arena-test">Test Arena</button></div><div class="tiny muted mt" id="arena-result"></div>'
     +f('arenaKey','Arena.ai API Key','password','','Paste your free key from platform.arena.ai — stored only in this app')
@@ -448,6 +448,11 @@ function bootAgent(){
       catch(e){chatLine=' · Chat: '+e.message.slice(0,60);}
       $('#conn-result').textContent='Connected ✓ Image from '+img.provider+chatLine;
     }catch(e){$('#conn-result').textContent='Failed: '+e.message;}
+  };
+  $('#btn-probe-img').onclick=async()=>{
+    $('#conn-result').textContent='Checking each free AI image backend (may take up to 2 min)…';
+    try{const lines=await probeFreeBackends();$('#conn-result').innerHTML=lines.map(esc).join('<br>');modal('Image Backend Check',lines.map(esc).join('<br>'));}
+    catch(e){$('#conn-result').textContent='Check failed: '+e.message;}
   };
   $('#btn-self-test').onclick=async()=>{
     const lines=['Native bridge: '+(window.AndroidBridge?'ACTIVE':'browser fallback'),
