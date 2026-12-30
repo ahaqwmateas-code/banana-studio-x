@@ -191,15 +191,16 @@ function updateStatus(){
   const p=S.settings.provider, map={demo:'Offline Demo',pollinations:'Free AI (No Key)',ovh:'OVHcloud Free',arena:'Arena.ai Agent',cloudflare:'Cloudflare AI',gemini:'Gemini',openai:'OpenAI',openrouter:'OpenRouter',custom:'Custom API',opencode:'OpenCode Bridge'};
   const arenaOn=!!(S.settings.arenaKey&&S.settings.arenaKey.trim());
   const arenaBrain=S.settings.arenaAgentMode!==false&&arenaOn;
-  $('#status-text').textContent=arenaBrain?'Arena.ai Agent ON':(map[p]||p);
+  const arenaPending=(p==='arena'&&!arenaOn&&S.settings.arenaAgentMode!==false);
+  $('#status-text').textContent=arenaBrain?'Arena.ai Agent ON':(arenaPending?'Free AI · Connect Arena':(map[p]||p));
   const dot=$('#status-dot');
   const ready = arenaBrain || p==='demo' || p==='opencode' || p==='pollinations' || p==='ovh' ||
-    (p==='arena'&&arenaOn) || (p==='cloudflare'&&S.settings.cfAccount&&S.settings.cfToken) ||
+    arenaPending || (p==='arena') || (p==='cloudflare'&&S.settings.cfAccount&&S.settings.cfToken) ||
     (p==='gemini'&&S.settings.geminiKey) || (p==='openai'&&S.settings.openaiKey) ||
     (p==='openrouter'&&S.settings.openrouterKey) || (p==='custom'&&S.settings.customBase);
   dot.className='dot'+(ready?'':' warn');
-  $('#result-provider').textContent=arenaBrain?'Arena.ai Brain + Free Image AI':(map[p]||p);
-  $('#agent-mode-pill').textContent=arenaBrain?'Arena.ai Agent (arena-auto)':(p==='demo'?'Local Planner':'AI Planner + Local Fallback');
+  $('#result-provider').textContent=arenaBrain?'Arena.ai Brain + Free Image AI':(arenaPending?'Free AI (No Key)':(map[p]||p));
+  $('#agent-mode-pill').textContent=arenaBrain?'Arena.ai Agent (arena-auto)':(arenaPending?'Free AI · Arena optional':(p==='demo'?'Local Planner':'AI Planner + Local Fallback'));
   const hint=$('#studio-hint');
   if(hint){
     hint.innerHTML=arenaBrain
@@ -537,7 +538,11 @@ async function chatText(messages,opts={}){
       catch(e2){throw new Error('Arena.ai + free chat both busy ('+String(e?.message||e).slice(0,80)+'). Local Agent planner still works.');}
     }
   }
-  if(p==='arena')throw new Error('Arena.ai API key missing. Create a free key at platform.arena.ai (Keys page, no card), then paste it in Settings → Arena.ai.');
+  if(p==='arena'){
+    // No Arena key yet: keep everything alive with free OVH chat + local planner.
+    try{return await freeChatText(body);}
+    catch(e){throw new Error('Arena.ai key not connected and free chat is busy. Get a free key at platform.arena.ai (Keys, no card) and paste it in Settings → Arena.ai.');}
+  }
   if(p==='pollinations'||p==='ovh'){
     try{return await freeChatText(body);}
     catch(e){throw new Error('Free AI chat temporarily unavailable ('+(e?.message||'rate limit')+'). Local Agent planner still works.');}

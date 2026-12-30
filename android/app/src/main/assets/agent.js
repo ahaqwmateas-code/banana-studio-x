@@ -181,6 +181,8 @@ function cleanImagePrompt(goal){
     .replace(/\b(\d+|one|two|three|four|five)\s+(?=(?:\w+\s+){0,4}?(?:images?|pictures?|posters?|photos?|variations?|versions?)\b)/gi,'')
     .replace(/\b(images?|pictures?|posters?|photos?|variations?|versions?)\b/gi,'')
     .replace(/\s*\b(in|of|with|for|at|on)\s*$/gi,'')
+    .replace(/^\s*(cinematic|photorealistic|anime|watercolor|cyberpunk|fantasy|minimalist|monochrome|surrealism|portrait)\b\s*/i,'')
+    .replace(/[\s,;:.]+$/g,'').trim()
     .replace(/\s+/g,' ').trim();
 }
 function parseStyle(text){
@@ -437,6 +439,9 @@ function bootAgent(){
     try{
       if(S.settings.provider==='demo'){$('#conn-result').textContent='Offline Demo is always ready (no internet needed).';return;}
       $('#conn-result').textContent='Testing real AI image (free, no key)…';
+      if(arenaOn()){$('#conn-result').textContent='Testing Arena.ai brain…';
+        try{const a=await arenaChatText([{role:'user',content:'Reply with the single word: OK'}]);$('#conn-result').textContent='Arena.ai Brain ✓ ('+(a||'').replace(/\s+/g,' ').slice(0,30)+') · rendering test image…';}
+        catch(e){$('#conn-result').textContent='Arena.ai failed: '+e.message+' · trying free AI…';}}
       const img=await generateImage({prompt:'a tiny red cube on white background',style:'None',w:256,h:256});
       let chatLine='';
       try{const r=await chatText([{role:'user',content:'Reply with the single word: OK'}]);chatLine=' · Chat ✓ '+(r||'').replace(/\s+/g,' ').slice(0,40);}
@@ -454,7 +459,8 @@ function bootAgent(){
       lines.push('Offline art engine: OK ('+Math.round(u.length/1024)+' KB)');
     }catch(e){lines.push('Offline art engine: FAILED — '+e.message);}
     if(S.settings.provider!=='demo'){
-      S.ovhCooldownUntil=0;S.freeChatCooldownUntil=0;
+      S.ovhCooldownUntil=0;S.freeChatCooldownUntil=0;S.arenaCooldownUntil=0;
+      lines.push('Arena.ai Brain: '+(arenaOn()?'CONNECTED ('+(S.settings.arenaChat||'arena-auto')+')':'not connected — free AI active'));
       try{const r=await generateImage({prompt:'a small test cube',style:'None',w:256,h:256});
         lines.push('Live image API: OK ('+r.provider+')');}
       catch(e){lines.push('Live image API: FAILED — '+e.message);}
