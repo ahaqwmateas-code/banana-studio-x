@@ -388,11 +388,12 @@ input[type=range]{width:100%;accent-color:var(--accent);height:20px}
       <div class="empty" id="enh-empty"><span data-ico="image"></span><div>Load an image from Studio, upload one, or pick from Gallery</div>
         <button class="btn primary mt" id="btn-enh-upload"><span data-ico="upload"></span> Upload Image</button>
         <input type="file" id="enh-file" accept="image/*" hidden></div>
-      <div class="row wrap mt" style="gap:6px" id="enh-actions" style="display:none">
+      <div class="row wrap mt" style="gap:6px;display:none" id="enh-actions">
         <button class="btn sm" id="btn-enh-from-studio">From Studio</button>
         <button class="btn sm" id="btn-enh-undo">Undo</button>
         <button class="btn sm" id="btn-enh-redo">Redo</button>
         <button class="btn sm" id="btn-enh-reset">Reset</button>
+        <button class="btn sm" id="btn-enh-arena"><span data-ico="spark"></span> AI Enhance (Arena)</button>
         <button class="btn sm primary" id="btn-enh-export" style="margin-left:auto"><span data-ico="download"></span> Export</button>
       </div>
     </div>
@@ -573,9 +574,9 @@ input[type=range]{width:100%;accent-color:var(--accent);height:20px}
       <h2><span data-ico="settings"></span> AI Providers &amp; Keys</h2>
       <div class="field"><label class="label">Active Provider</label>
         <select id="set-provider">
+          <option value="arena">Arena.ai Agent — brain for ALL features (recommended)</option>
           <option value="pollinations">Free AI (No Key/Credit) — OVH SDXL + Pollinations + Jarvis</option>
           <option value="ovh">OVHcloud Free — SDXL images + Qwen chat</option>
-          <option value="arena">Arena.ai — free chat/Agent + free images</option>
           <option value="cloudflare">Cloudflare AI — 10,000 free neurons/day</option>
           <option value="demo">Offline Demo (procedural art, no internet)</option>
           <option value="gemini">Google Gemini (Imagen / Flash Image / Veo)</option>
