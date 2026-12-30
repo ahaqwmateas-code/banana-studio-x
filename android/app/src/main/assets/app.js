@@ -105,13 +105,13 @@ const S={
   result:null, triple:[], gen:{running:false,cancel:false,abort:null,controllers:new Set()},
   history:load('history',[]), gallery:load('gallery',[]), notes:load('notes',[]),
   reminders:load('reminders',[]), agents:load('agents',DEFAULT_AGENTS),
-  chat:load('jarvis_chat',[]), jarvisMode:'Balanced', agentOutputs:[], ovhCooldownUntil:0, freeChatCooldownUntil:0, arenaCooldownUntil:0, promptCache:{},
+  chat:load('jarvis_chat',[]), jarvisMode:'Balanced', agentOutputs:[], ovhCooldownUntil:0, freeChatCooldownUntil:0, arenaCooldownUntil:0, ovhNext:{}, pollNextAt:0, promptCache:{},
   enhance:{before:null,after:null,params:{bright:0,contrast:0,sat:0,warm:0,sharp:0,vig:0,scale:100},undo:[],redo:[],split:50}
 };
 const DEF_SETTINGS={
   provider:'arena', dark:true, autoTheme:false, eye:false, tts:true, promptBoost:false,
   arenaAgentMode:true, arenaBase:'https://api.arena.ai/v1',
-  ovhKey:'', ovhImage:'stable-diffusion-xl-base-v10', ovhChat:'Qwen3.8-27B',
+  ovhKey:'', ovhImage:'stable-diffusion-xl-base-v10', ovhChat:'Olala-v1.0-mini-7A1B',
   geminiKey:'', geminiImage:'gemini-2.5-flash-image', geminiVideo:'veo-3.0-generate-001', geminiChat:'gemini-2.5-flash',
   openaiKey:'', openaiImage:'gpt-image-1', openaiChat:'gpt-4o-mini',
   openrouterKey:'', openrouterImage:'', openrouterChat:'openai/gpt-4o-mini',
@@ -418,7 +418,7 @@ async function reqBlob(url,opts={}){
     const r=await (window.__nativeFetch||fetch)(url,{...opts,signal:opts.signal||ctl.signal});
     if(!r.ok){let txt='';try{txt=await r.text();}catch{}
       let msg=txt;try{const j=JSON.parse(txt);msg=j?.error?.message||j?.message||j?.error?.code||txt;}catch{}
-      const err=new Error(msg||`HTTP ${r.status}`); err.status=r.status; throw err;}
+      const err=new Error(msg||`HTTP ${r.status}`); err.status=r.status; err.body=j; err.headers=r.headers; throw err;}
     const blob=await r.blob();
     let dataUrl=await new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=rej;f.readAsDataURL(blob);});
     const comma=dataUrl.indexOf(',');
@@ -436,11 +436,28 @@ async function reqBlob(url,opts={}){
   } finally {clearTimeout(timer);S.gen.controllers.delete(ctl);if(S.gen.abort===ctl)S.gen.abort=null;}
 }
 const OVH_BASE='https://oai.endpoints.kepler.ai.cloud.ovh.net/v1';
-async function ovhRequest(path,body){
+async function ovhRequest(path,body,attempt=0){
   const s=S.settings, h={'Content-Type':'application/json'};
   if((s.ovhKey||'').trim())h.Authorization='Bearer '+s.ovhKey.trim();
-  return await reqJSON(OVH_BASE+path,{method:'POST',headers:h,body:JSON.stringify(body),timeout:45000});
+  // Anonymous OVH free tier = 2 requests/min per IP per model; pace requests proactively.
+  const model=body?.model||path, wait=(S.ovhNext[model]||0)-Date.now();
+  if(wait>0){optsProgress?.(Math.min(45,25+Math.round(wait/1000)),'Free AI rate limit — waiting '+Math.ceil(wait/1000)+'s…');await sleep(wait);}
+  S.ovhNext[model]=Date.now()+(s.ovhKey?1000:31500);
+  try{
+    return await reqJSON(OVH_BASE+path,{method:'POST',headers:h,body:JSON.stringify(body),timeout:60000});
+  }catch(e){
+    const msg=String(e?.message||e);
+    if(attempt<1&&(/429|rate limit/i.test(msg)||e?.status===429)&&!S.gen.cancel){
+      const ra=Number(e?.body?.retry_after||e?.body?.['Retry-After']||e?.headers?.get?.('Retry-After')||30);
+      const delay=Math.min(45000,Math.max(12000,ra*1000));
+      optsProgress?.(35,'Free AI busy — retrying in '+Math.ceil(delay/1000)+'s…');
+      await sleep(delay);S.ovhNext[model]=Date.now()+31500;
+      return await ovhRequest(path,body,attempt+1);
+    }
+    throw e;
+  }
 }
+let optsProgress=null;
 async function ovhImage(fp,w,h,idx=0){
   const s=S.settings;
   const j=await ovhRequest('/images/generations',{model:s.ovhImage||'stable-diffusion-xl-base-v10',prompt:fp,n:1});
@@ -449,17 +466,28 @@ async function ovhImage(fp,w,h,idx=0){
   if(!u)throw new Error(j.message||j.error?.message||'OVHcloud returned no image');
   return {dataUrl:u,provider:'OVHcloud Free SDXL',model:s.ovhImage||'stable-diffusion-xl-base-v10'};
 }
-async function pollinationsImage(fp,w,h,idx=0){
+async function pollinationsImage(fp,w,h,idx=0,onProgress){
   const W=Math.min(768,Math.max(256,Math.round(w||768))),H=Math.min(768,Math.max(256,Math.round(h||768)));
   const seed=(hashStr(fp)+idx*7919+Math.floor(Math.random()*9999999))>>>0;
-  const neg='blurry, low quality, distorted anatomy, extra objects, text, watermark, logo';
-  const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(fp.slice(0,900))}?width=${W}&height=${H}&seed=${seed}&enhance=false&quality=high&negative_prompt=${encodeURIComponent(neg)}&nologo=true&referrer=banana-studio-x`;
+  const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(fp.slice(0,900))}?width=${W}&height=${H}&seed=${seed}&nologo=true`;
   let last;
-  for(let attempt=0;attempt<3;attempt++){
+  for(let attempt=0;attempt<2;attempt++){
+    if(S.gen.cancel)throw new Error('Cancelled');
+    const wait=(S.pollNextAt||0)-Date.now();
+    if(wait>0){onProgress?.(55,'Pollinations rate limit — waiting '+Math.ceil(wait/1000)+'s…');await sleep(wait);}
+    S.pollNextAt=Date.now()+47000;
     try{
       const dataUrl=await reqBlob(url,{method:'GET',timeout:90000});
       return {dataUrl,provider:'Pollinations Free',model:'sana'};
-    }catch(e){last=e;if(S.gen.cancel)throw e;if(attempt<2)await sleep(attempt===0?6000:15000);}
+    }catch(e){
+      last=e;if(S.gen.cancel)throw e;
+      if(attempt<1){
+        const ra=Number(e?.body?.['Retry-After']||e?.body?.retry_after||e?.headers?.get?.('Retry-After')||46);
+        const delay=Math.min(50000,Math.max(20000,ra*1000));
+        onProgress?.(55,'Pollinations busy — retrying in '+Math.ceil(delay/1000)+'s…');
+        await sleep(delay);S.pollNextAt=Date.now()+47000;
+      }
+    }
   }
   throw new Error(`Pollinations Free: ${last?.message||'busy'}`);
 }
@@ -477,13 +505,13 @@ function contentOf(msg){
   return '';
 }
 async function freeChatText(body){
-  if(Date.now()<S.freeChatCooldownUntil)throw new Error('Free chat cooling down for a few seconds');
+  if(Date.now()<S.freeChatCooldownUntil)throw new Error('Free chat cooling down — try again in a few seconds');
   try{
-    const j=await ovhRequest('/chat/completions',{model:S.settings.ovhChat||'Qwen3.8-27B',messages:body,max_tokens:1200,temperature:.6});
+    const j=await ovhRequest('/chat/completions',{model:S.settings.ovhChat||'Olala-v1.0-mini-7A1B',messages:body,max_tokens:1200,temperature:.6});
     const m=j.choices?.[0]?.message;
     return contentOf(m)||'';
   }catch(e){
-    if(/429|rate limit/i.test(String(e?.message||e)))S.freeChatCooldownUntil=Date.now()+35000;
+    if(/429|rate limit/i.test(String(e?.message||e)))S.freeChatCooldownUntil=Date.now()+20000;
     throw e;
   }
 }
@@ -586,13 +614,13 @@ async function freeImageChain(fp,opts){
     if(S.gen.cancel)throw new Error('Cancelled');
     try{
       opts.onProgress?.(k==='demo'?75:20,(brain?'Arena thinking… then rendering with ':'Creating with ')+k+'…');
-      if(k==='ovh'){const r=await ovhImage(fp,opts.w,opts.h,opts.index||0);return {...r,provider:brain+r.provider};}
-      if(k==='pollinations'){const r=await pollinationsImage(fp,opts.w,opts.h,opts.index||0);return {...r,provider:brain+r.provider};}
+      if(k==='ovh'){optsProgress=opts.onProgress;let r;try{r=await ovhImage(fp,opts.w,opts.h,opts.index||0);}finally{optsProgress=null;}return {...r,provider:brain+r.provider};}
+      if(k==='pollinations'){const r=await pollinationsImage(fp,opts.w,opts.h,opts.index||0,opts.onProgress);return {...r,provider:brain+r.provider};}
       const dataUrl=await demoArt(fp,opts.style,opts.w,opts.h,opts.index||0);
       return {dataUrl,provider:brain+'Offline Fallback',model:'procedural'};
     }catch(e){
       const m=String(e?.message||e);
-      if(k==='ovh'&&/429|rate limit|quota|year/i.test(m))S.ovhCooldownUntil=Date.now()+300000;
+      if(k==='ovh'&&/429|rate limit|quota|year/i.test(m))S.ovhCooldownUntil=Date.now()+45000;
       tries.push(k+': '+m.slice(0,120));
     }
   }
